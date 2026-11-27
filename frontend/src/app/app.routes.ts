@@ -42,6 +42,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/dashboard/dashboard.component').then(m => m.DashboardComponent),
       },
       {
+        path: 'production',
+        canActivate: [permissionGuard], data: { permission: 'production.view' },
+        title: 'Workshop Carpentry & Framework | WoodFlow',
+        loadComponent: () => import('./features/production/production.component').then(m => m.ProductionComponent),
+      },
+      {
         path: 'inventory/add',
         canActivate: [permissionGuard], data: { permission: 'inventory.create' },
         title: 'Add Furniture Item | WoodFlow',

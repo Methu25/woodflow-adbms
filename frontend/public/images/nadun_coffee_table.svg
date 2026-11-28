@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="100%" height="100%">
+  <defs>
+    <linearGradient id="slabGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b45309" />
+      <stop offset="30%" stop-color="#d97706" />
+      <stop offset="70%" stop-color="#92400e" />
+      <stop offset="100%" stop-color="#78350f" />
+    </linearGradient>
+    <linearGradient id="edgeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#d97706" />
+      <stop offset="100%" stop-color="#451a03" />
+    </linearGradient>
+    <linearGradient id="cabriole" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#78350f" />
+      <stop offset="60%" stop-color="#b45309" />
+      <stop offset="100%" stop-color="#451a03" />
+    </linearGradient>
+    <filter id="cShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="14" stdDeviation="12" flood-opacity="0.28" flood-color="#0f172a" />
+    </filter>
+  </defs>
+
+  <rect width="400" height="300" fill="#f8fafc" rx="8" />
+  <ellipse cx="200" cy="250" rx="150" ry="20" fill="#cbd5e1" opacity="0.6" />
+
+  <g filter="url(#cShadow)">
+    <!-- Back Cabriole Legs -->
+    <path d="M100 145 C110 180 85 210 95 235 L108 235 C102 210 120 180 115 145 Z" fill="#451a03" />
+    <path d="M290 145 C280 180 305 210 295 235 L282 235 C288 210 270 180 275 145 Z" fill="#451a03" />
+
+    <!-- Lower Stretcher Shelf -->
+    <polygon points="120,185 280,185 270,195 130,195" fill="#5c2605" />
+
+    <!-- Front Left Cabriole Leg -->
+    <path d="M70 150 C85 190 55 225 68 252 L82 252 C74 225 98 190 92 150 Z" fill="url(#cabriole)" stroke="#3f1903" stroke-width="1" />
+
+    <!-- Front Right Cabriole Leg -->
+    <path d="M330 150 C315 190 345 225 332 252 L318 252 C326 225 302 190 308 150 Z" fill="url(#cabriole)" stroke="#3f1903" stroke-width="1" />
+
+    <!-- Apron Rail -->
+    <path d="M85 148 Q 200 162 315 148 L315 138 Q 200 148 85 138 Z" fill="#5c2605" />
+
+    <!-- Solid Slab Live-Edge Thickness -->
+    <path d="M45 130 Q 120 140 200 138 Q 280 142 355 130 L355 145 Q 280 157 200 153 Q 120 155 45 145 Z" fill="url(#edgeGrad)" />
+
+    <!-- Coffee Table Top (Natural Live Edge & Grain) -->
+    <path d="M65 95 Q 200 88 335 95 Q 360 110 355 130 Q 280 142 200 138 Q 120 140 45 130 Q 40 110 65 95 Z" fill="url(#slabGrad)" stroke="#78350f" stroke-width="1.5" />
+
+    <!-- Organic Grain Ribbons -->
+    <path d="M75 108 Q 160 116 240 106 Q 300 114 340 118" stroke="#fef3c7" stroke-width="1.2" opacity="0.4" fill="none" />
+    <path d="M60 120 Q 150 128 230 122 Q 290 130 345 126" stroke="#fef3c7" stroke-width="1" opacity="0.3" fill="none" />
+  </g>
+
+  <!-- Tag Pill -->
+  <rect x="16" y="16" width="135" height="24" rx="12" fill="#fff" opacity="0.9" />
+  <text x="26" y="32" font-family="sans-serif" font-size="11" font-weight="700" fill="#92400e">Nadun Coffee Table</text>
+</svg>

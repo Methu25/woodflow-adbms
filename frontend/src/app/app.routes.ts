@@ -84,6 +84,36 @@ export const routes: Routes = [
         loadComponent: () => import('./features/inventory/item-details-barcode.component').then(m => m.ItemDetailsBarcodeComponent),
       },
       {
+        path: 'inventory/raw-materials',
+        canActivate: [permissionGuard], data: { permission: 'inventory.view' },
+        title: 'Raw Stock Dashboard | WoodFlow',
+        loadComponent: () => import('./features/raw-materials/raw-stock-dashboard/raw-stock-dashboard.component').then(m => m.RawStockDashboardComponent),
+      },
+      {
+        path: 'inventory/raw-materials/new',
+        canActivate: [permissionGuard], data: { permission: 'inventory.create' },
+        title: 'New Material Master | WoodFlow',
+        loadComponent: () => import('./features/raw-materials/material-master-editor/material-master-editor.component').then(m => m.MaterialMasterEditorComponent),
+      },
+      {
+        path: 'inventory/raw-materials/edit/:id',
+        canActivate: [permissionGuard], data: { permission: 'inventory.edit' },
+        title: 'Edit Material Master | WoodFlow',
+        loadComponent: () => import('./features/raw-materials/material-master-editor/material-master-editor.component').then(m => m.MaterialMasterEditorComponent),
+      },
+      {
+        path: 'inventory/raw-materials/grn',
+        canActivate: [permissionGuard], data: { permission: 'inventory.view' },
+        title: 'Restock GRN | WoodFlow',
+        loadComponent: () => import('./features/raw-materials/restock-grn/restock-grn.component').then(m => m.RestockGrnComponent),
+      },
+      {
+        path: 'inventory/suppliers',
+        canActivate: [permissionGuard], data: { permission: 'inventory.view' },
+        title: 'Approved Suppliers Directory | WoodFlow',
+        loadComponent: () => import('./features/raw-materials/supplier-directory/supplier-directory.component').then(m => m.SupplierDirectoryComponent),
+      },
+      {
         path: 'inventory/alerts',
         canActivate: [permissionGuard], data: { permission: 'inventory.view' },
         title: 'Low-Stock Alerts & POS Trigger Monitor | WoodFlow',
@@ -94,6 +124,24 @@ export const routes: Routes = [
         canActivate: [permissionGuard], data: { permission: 'inventory.view' },
         title: 'Finished Furniture Inventory | WoodFlow',
         loadComponent: () => import('./features/inventory/showroom-catalog.component').then(m => m.ShowroomCatalogComponent),
+      },
+      {
+        path: 'pos/invoices',
+        canActivate: [permissionGuard], data: { permission: 'sales.view' },
+        title: 'Invoice History & Reprint | WoodFlow',
+        loadComponent: () => import('./features/pos/invoice-history.component').then(m => m.InvoiceHistoryComponent),
+      },
+      {
+        path: 'pos/till-closing',
+        canActivate: [permissionGuard], data: { permission: 'sales.view' },
+        title: 'Till Closing | WoodFlow',
+        loadComponent: () => import('./features/pos/till-closing.component').then(m => m.TillClosingComponent),
+      },
+      {
+        path: 'pos',
+        canActivate: [permissionGuard], data: { permission: 'sales.view' },
+        title: 'Counter POS / Billing | WoodFlow',
+        loadComponent: () => import('./features/pos/pos-counter.component').then(m => m.PosCounterComponent),
       },
       {
         path: 'finance/advances/issue',

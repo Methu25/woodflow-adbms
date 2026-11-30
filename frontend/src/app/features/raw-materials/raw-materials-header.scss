@@ -10,6 +10,14 @@
 .breadcrumb-separator { color: #a5c4e0; }
 .status-pill-live { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: #e6f7ed; color: #15803d; font-size: 11px; font-weight: 700; letter-spacing: .02em; border: 1px solid #bbf7d0; }
 .status-dot-pulse { width: 7px; height: 7px; border-radius: 50%; background: #16a34a; }
+.inv-section-switcher { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; margin-bottom: 12px; background: #fff; border: 1px solid #cfe2f3; border-radius: 12px; flex-wrap: wrap; }
+.switcher-label { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #526b85; padding-left: 4px; }
+.switcher-pills { display: inline-flex; gap: 6px; background: #f0f6fc; padding: 4px; border-radius: 10px; border: 1px solid #d8e8f7; }
+.switch-option { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 700; color: #4a6785; text-decoration: none; transition: all .15s ease; }
+.switch-option:hover { color: #073763; background: #e3effb; }
+.switch-option.active-option { background: linear-gradient(90deg, #075b91, #1685c5); color: #fff; box-shadow: 0 2px 6px rgba(7, 91, 145, .24); }
+.switch-badge { padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; background: rgba(255, 255, 255, .22); color: inherit; }
+.switch-option:not(.active-option) .switch-badge { background: #dceaf7; color: #075b91; }
 .subnav-bar { background: #FFFFFF; border: 1px solid #cfe2f3; border-radius: 12px; padding: 6px; margin-bottom: 20px; overflow-x: auto; box-shadow: 0 2px 8px rgba(7, 55, 99, .04); }
 .subnav-link { padding: 7px 13px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #4a6785; text-decoration: none; white-space: nowrap; transition: all .15s ease; }
 .subnav-link:hover { background: #eaf3fc; color: #073763; }

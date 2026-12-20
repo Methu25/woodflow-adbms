@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="100%" height="100%">
+  <defs>
+    <linearGradient id="wardrobeFrame" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#78350f" />
+      <stop offset="50%" stop-color="#b45309" />
+      <stop offset="100%" stop-color="#451a03" />
+    </linearGradient>
+    <linearGradient id="doorPanel" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#d97706" />
+      <stop offset="100%" stop-color="#92400e" />
+    </linearGradient>
+    <linearGradient id="brassHinges" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="50%" stop-color="#ca8a04" />
+      <stop offset="100%" stop-color="#713f12" />
+    </linearGradient>
+    <filter id="wShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="14" stdDeviation="10" flood-opacity="0.25" flood-color="#0f172a" />
+    </filter>
+  </defs>
+
+  <rect width="400" height="300" fill="#f8fafc" rx="8" />
+  <ellipse cx="200" cy="275" rx="140" ry="14" fill="#cbd5e1" opacity="0.7" />
+
+  <g filter="url(#wShadow)">
+    <!-- Base Plinth & Feet -->
+    <rect x="95" y="250" width="210" height="18" rx="2" fill="#3f1903" />
+    <rect x="105" y="266" width="30" height="8" rx="1" fill="#2d0f05" />
+    <rect x="265" y="266" width="30" height="8" rx="1" fill="#2d0f05" />
+
+    <!-- Main Wardrobe Carcass -->
+    <rect x="100" y="45" width="200" height="210" rx="3" fill="url(#wardrobeFrame)" stroke="#3f1903" stroke-width="2" />
+
+    <!-- Crown Cornice Molding Top -->
+    <polygon points="90,45 310,45 304,32 96,32" fill="#5c2605" stroke="#3f1903" stroke-width="1.5" />
+    <rect x="94" y="30" width="212" height="4" rx="1" fill="#92400e" />
+
+    <!-- Door 1 (Left) -->
+    <rect x="106" y="52" width="60" height="194" rx="2" fill="url(#doorPanel)" stroke="#451a03" stroke-width="1.5" />
+    <rect x="113" y="62" width="46" height="78" rx="2" fill="#b45309" stroke="#5c2605" stroke-width="1" />
+    <rect x="113" y="152" width="46" height="84" rx="2" fill="#b45309" stroke="#5c2605" stroke-width="1" />
+    <!-- Handle -->
+    <rect x="157" y="145" width="4" height="18" rx="2" fill="url(#brassHinges)" stroke="#5c2605" stroke-width="0.5" />
+
+    <!-- Door 2 (Center) -->
+    <rect x="170" y="52" width="60" height="194" rx="2" fill="url(#doorPanel)" stroke="#451a03" stroke-width="1.5" />
+    <rect x="177" y="62" width="46" height="78" rx="2" fill="#b45309" stroke="#5c2605" stroke-width="1" />
+    <rect x="177" y="152" width="46" height="84" rx="2" fill="#b45309" stroke="#5c2605" stroke-width="1" />
+    <!-- Handle & Lock Keyhole -->
+    <rect x="174" y="145" width="4" height="18" rx="2" fill="url(#brassHinges)" stroke="#5c2605" stroke-width="0.5" />
+    <circle cx="176" cy="170" r="2.5" fill="url(#brassHinges)" />
+
+    <!-- Door 3 (Right) -->
+    <rect x="234" y="52" width="60" height="194" rx="2" fill="url(#doorPanel)" stroke="#451a03" stroke-width="1.5" />
+    <rect x="241" y="62" width="46" height="78" rx="2" fill="#b45309" stroke="#5c2605" stroke-width="1" />
+    <rect x="241" y="152" width="46" height="84" rx="2" fill="#b45309" stroke="#5c2605" stroke-width="1" />
+    <!-- Handle -->
+    <rect x="240" y="145" width="4" height="18" rx="2" fill="url(#brassHinges)" stroke="#5c2605" stroke-width="0.5" />
+
+    <!-- Brass External Hinges -->
+    <rect x="103" y="68" width="4" height="10" rx="1" fill="url(#brassHinges)" />
+    <rect x="103" y="222" width="4" height="10" rx="1" fill="url(#brassHinges)" />
+    <rect x="293" y="68" width="4" height="10" rx="1" fill="url(#brassHinges)" />
+    <rect x="293" y="222" width="4" height="10" rx="1" fill="url(#brassHinges)" />
+  </g>
+
+  <!-- Tag Pill -->
+  <rect x="16" y="16" width="140" height="24" rx="12" fill="#fff" opacity="0.9" />
+  <text x="26" y="32" font-family="sans-serif" font-size="11" font-weight="700" fill="#78350f">Teak Wardrobe (3-door)</text>
+</svg>

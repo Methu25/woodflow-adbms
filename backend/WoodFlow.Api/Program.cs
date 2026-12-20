@@ -3,9 +3,11 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using WoodFlow.Api.Security;
+using WoodFlow.Application.Carpentry;
 using WoodFlow.Application.Interfaces;
 using WoodFlow.Application.Services;
 using WoodFlow.Infrastructure;
+using WoodFlow.Infrastructure.Carpentry;
 using WoodFlow.Infrastructure.Repositories;
 using WoodFlow.Infrastructure.Security;
 
@@ -45,6 +47,7 @@ builder.Services.AddSingleton<RawMaterialService>();
 builder.Services.AddSingleton<SupplierService>();
 builder.Services.AddSingleton<IPosCounterRepository, PosCounterRepository>();
 builder.Services.AddSingleton<CounterReceiptService>();
+builder.Services.AddScoped<IWorkshopCarpentryService, WorkshopCarpentryService>();
 builder.Services.AddScoped<AccountCookieEvents>();
 builder.Services.AddAntiforgery(options =>
 {

@@ -1,0 +1,101 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using WoodFlow.Application.Carpentry;
+
+namespace WoodFlow.Api.Controllers;
+
+[ApiController]
+[Route("api/workshop")]
+[Authorize]
+public class WorkshopCarpentryController : ControllerBase
+{
+    private readonly IWorkshopCarpentryService _carpentryService;
+
+    public WorkshopCarpentryController(IWorkshopCarpentryService carpentryService)
+    {
+        _carpentryService = carpentryService;
+    }
+
+    [HttpGet("jobs")]
+    public async Task<ActionResult<IReadOnlyList<ProductionJobSummaryDto>>> GetJobs(
+        [FromQuery] string? stage,
+        [FromQuery] string? timberType,
+        [FromQuery] string? search)
+    {
+        var jobs = await _carpentryService.GetJobsAsync(stage, timberType, search);
+        return Ok(jobs);
+    }
+
+    [HttpGet("jobs/{id:int}")]
+    public async Task<ActionResult<ProductionJobSummaryDto>> GetJobById(int id)
+    {
+        var job = await _carpentryService.GetJobByIdAsync(id);
+        if (job == null) return NotFound(new { message = $"Job #{id} not found." });
+        return Ok(job);
+    }
+
+    [HttpPost("jobs")]
+    public async Task<ActionResult<ProductionJobSummaryDto>> CreateJob([FromBody] CreateJobTicketRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.FurnitureType) || string.IsNullOrWhiteSpace(request.TimberType))
+        {
+            return BadRequest(new { message = "Furniture type and timber type are required." });
+        }
+
+        var created = await _carpentryService.CreateJobTicketAsync(request);
+        return CreatedAtAction(nameof(GetJobById), new { id = created.JobId }, created);
+    }
+
+    [HttpPut("jobs/{id:int}/design-signoff")]
+    public async Task<ActionResult<ProductionJobSummaryDto>> ApproveDesign(int id, [FromBody] ApproveDesignRequest request)
+    {
+        var updated = await _carpentryService.ApproveDesignAsync(id, request);
+        return Ok(updated);
+    }
+
+    [HttpPut("jobs/{id:int}/assign-carpenter")]
+    public async Task<ActionResult<ProductionJobSummaryDto>> AssignCarpenter(int id, [FromBody] AssignCarpenterRequest request)
+    {
+        if (request.CarpenterId <= 0) return BadRequest(new { message = "Valid craftsman ID required." });
+        var updated = await _carpentryService.AssignCarpenterAsync(id, request);
+        return Ok(updated);
+    }
+
+    [HttpPut("jobs/{id:int}/checklist")]
+    public async Task<ActionResult<ProductionJobSummaryDto>> UpdateChecklist(int id, [FromBody] FrameworkChecklistRequest request)
+    {
+        var updated = await _carpentryService.UpdateChecklistAsync(id, request);
+        return Ok(updated);
+    }
+
+    [HttpPut("jobs/{id:int}/framework-complete")]
+    public async Task<ActionResult<ProductionJobSummaryDto>> CompleteFramework(int id, [FromBody] CompleteFrameworkRequest request)
+    {
+        try
+        {
+            var updated = await _carpentryService.CompleteFrameworkAsync(id, request);
+            return Ok(updated);
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpGet("jobs/{id:int}/history")]
+    public async Task<ActionResult<IReadOnlyList<JobStageHistoryDto>>> GetJobHistory(int id)
+    {
+        var history = await _carpentryService.GetJobHistoryAsync(id);
+        return Ok(history);
+    }
+
+    [HttpGet("craftsmen")]
+    public async Task<ActionResult<IReadOnlyList<CraftsmanOptionDto>>> GetCraftsmen()
+    {
+        var craftsmen = await _carpentryService.GetCraftsmenAsync();
+        return Ok(craftsmen);
+    }
+}

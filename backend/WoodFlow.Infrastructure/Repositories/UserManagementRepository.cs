@@ -93,6 +93,13 @@ public sealed class UserManagementRepository(Database database, IPasswordService
         return await actor.ExecuteScalarAsync(ct) is string hash && passwords.IsUsableHash(hash);
     }
 
+    private static async Task SetAuditActorAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, int actorId, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand("SELECT set_config('app.current_user_id', CAST(@actor AS text), true)", connection, transaction);
+        command.Parameters.AddWithValue("actor", actorId);
+        await command.ExecuteScalarAsync(ct);
+    }
+
     public async Task<UserWriteResult> CreateAsync(int actorId, string name, string username, string hash, string role, CancellationToken ct)
     {
         await using var connection = await database.OpenAsync(ct);
@@ -103,6 +110,7 @@ public sealed class UserManagementRepository(Database database, IPasswordService
             duplicate.Parameters.AddWithValue("username", username);
             if ((bool)(await duplicate.ExecuteScalarAsync(ct))!) return new(Error: UserWriteError.DuplicateUsername);
         }
+        await SetAuditActorAsync(connection, transaction, actorId, ct);
         await using var insert = new NpgsqlCommand("""
             INSERT INTO public.users (full_name, username, password_hash, role, account_status, is_active)
             VALUES (@name,@username,@hash,@role,'ACTIVE',true) RETURNING user_id
@@ -115,8 +123,6 @@ public sealed class UserManagementRepository(Database database, IPasswordService
         {
             var id = (int)(await insert.ExecuteScalarAsync(ct))!;
             var result = await FindAsync(connection, transaction, id, ct);
-            // Future audit integration belongs inside this transaction, before commit.
-            // Do not emit credentials/password hashes. Part 3 owns that implementation.
             await transaction.CommitAsync(ct);
             return new(result);
         }
@@ -144,6 +150,7 @@ public sealed class UserManagementRepository(Database database, IPasswordService
         // Only removing a usable OWNER can reduce the usable-owner count.
         var error = UserManagementRules.Check(actorId, target, request, owners, targetIsUsableOwner);
         if (error != UserWriteError.None) return new(Error: error);
+        await SetAuditActorAsync(connection, transaction, actorId, ct);
         await using var update = new NpgsqlCommand("""
             UPDATE public.users SET role=@role, account_status=@status, is_active=(@status='ACTIVE')
             WHERE user_id=@id
@@ -153,7 +160,6 @@ public sealed class UserManagementRepository(Database database, IPasswordService
         update.Parameters.AddWithValue("id", id);
         await update.ExecuteNonQueryAsync(ct);
         var result = await FindAsync(connection, transaction, id, ct);
-        // Future audit integration: actorId, target (before), result (after), same transaction.
         await transaction.CommitAsync(ct);
         return new(result);
     }

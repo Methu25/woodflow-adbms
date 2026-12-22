@@ -1,0 +1,36 @@
+<a routerLink="/users">Users &amp; Roles</a>
+<h1>Audit Logs</h1>
+<form [formGroup]="filters" (ngSubmit)="apply()">
+  <label>Action<input formControlName="action" placeholder="e.g. UPDATE" maxlength="50"></label>
+  <label>Entity<input formControlName="entity" placeholder="e.g. users" maxlength="50"></label>
+  <label>Actor name<input formControlName="actor" maxlength="100" [readOnly]="filters.controls.unattributed.value"></label>
+  <label>From (UTC)<input type="date" formControlName="from"></label>
+  <label>Through (UTC)<input type="date" formControlName="to"></label>
+  <label class="check"><input type="checkbox" formControlName="unattributed"> System / unattributed only</label>
+  <button type="submit">Apply filters</button>
+</form>
+@if (loading()) { <p role="status">Loading audit logs…</p> }
+@else if (error()) { <p role="alert">{{error()}} <button (click)="load(page())">Retry</button></p> }
+@else {
+  @if (rows().length) {
+    <div class="scroll"><table><caption>Recorded events</caption>
+      <thead><tr><th>Timestamp (UTC)</th><th>Actor</th><th>Action</th><th>Entity</th><th>Record ID</th><th>Details</th></tr></thead>
+      <tbody>@for (row of rows(); track row.logId) {
+        <tr><td>{{ (row.createdAt | date:'yyyy-MM-dd HH:mm:ss':'UTC') || 'Unavailable' }}</td>
+        <td>{{ row.actorName || (row.actorId === null ? 'System / unattributed' : 'User #' + row.actorId) }}</td>
+        <td>{{row.action}}</td><td>{{row.entity}}</td><td>{{row.recordId}}</td>
+        <td><button (click)="selected.set(row)" [attr.aria-label]="'View event ' + row.logId">View</button></td></tr>
+      }</tbody></table></div>
+  } @else { <p role="status">No events match these filters.</p> }
+  <nav aria-label="Audit pages"><button [disabled]="page() === 1" (click)="load(page()-1)">Previous</button>
+    Page {{page()}} <button [disabled]="!hasNext()" (click)="load(page()+1)">Next</button></nav>
+}
+@if (selected(); as row) {
+  <section aria-live="polite"><h2>Event #{{row.logId}} · {{row.action}}</h2>
+    <div class="values">@for (side of [{label:'Before', data:row.before}, {label:'After', data:row.after}]; track side.label) {
+      <div><h3>{{side.label}}</h3><dl>@for (field of side.data | keyvalue; track field.key) {
+        <dt>{{field.key}}</dt><dd>{{field.value}}</dd>
+      } @empty { <dd>No recorded values</dd> }</dl></div>
+    }</div><button (click)="selected.set(null)">Close details</button>
+  </section>
+}

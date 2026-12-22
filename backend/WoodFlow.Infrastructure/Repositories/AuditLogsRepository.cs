@@ -1,0 +1,65 @@
+using System.Text.Json;
+using Npgsql;
+using WoodFlow.Application.Interfaces;
+
+namespace WoodFlow.Infrastructure.Repositories;
+
+public sealed class AuditLogsRepository(Database database) : IAuditLogsRepository
+{
+    public async Task<AuditPage> ListAsync(AuditLogQuery query, CancellationToken ct)
+    {
+        await using var connection = await database.OpenAsync(ct);
+        await using var command = new NpgsqlCommand("""
+            SELECT a.log_id::text, a.created_at, a.user_id, u.full_name, a.action, a.entity_name, a.entity_id,
+                   a.old_values::text, a.new_values::text
+            FROM public.audit_logs a LEFT JOIN public.users u ON u.user_id = a.user_id
+            WHERE (@action = '' OR lower(a.action) = lower(@action))
+              AND (@entity = '' OR lower(a.entity_name) = lower(@entity))
+              AND (@actor = '' OR strpos(lower(u.full_name), lower(@actor)) > 0)
+              AND (NOT @unattributed OR a.user_id IS NULL)
+              AND (@from IS NULL OR a.created_at >= (@from::timestamp AT TIME ZONE 'UTC'))
+              AND (@to IS NULL OR a.created_at < ((@to + 1)::timestamp AT TIME ZONE 'UTC'))
+            ORDER BY a.created_at DESC NULLS LAST, a.log_id DESC
+            LIMIT @limit OFFSET @offset
+            """, connection);
+        command.Parameters.AddWithValue("action", query.Action?.Trim() ?? "");
+        command.Parameters.AddWithValue("entity", query.Entity?.Trim() ?? "");
+        command.Parameters.AddWithValue("actor", query.Actor?.Trim() ?? "");
+        command.Parameters.AddWithValue("unattributed", query.Unattributed);
+        command.Parameters.AddWithValue("from", NpgsqlTypes.NpgsqlDbType.Date, (object?)query.From ?? DBNull.Value);
+        command.Parameters.AddWithValue("to", NpgsqlTypes.NpgsqlDbType.Date, (object?)query.To ?? DBNull.Value);
+        command.Parameters.AddWithValue("limit", query.PageSize + 1);
+        command.Parameters.AddWithValue("offset", (query.Page - 1) * query.PageSize);
+        List<AuditEvent> events = [];
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            if (events.Count == query.PageSize) return new(events, true);
+            var entity = reader.GetString(5);
+            events.Add(new(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetDateTime(1),
+                reader.IsDBNull(2) ? null : reader.GetInt32(2), reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.GetString(4), entity, reader.GetInt32(6),
+                ApprovedValues(entity, reader.IsDBNull(7) ? null : reader.GetString(7)),
+                ApprovedValues(entity, reader.IsDBNull(8) ? null : reader.GetString(8))));
+        }
+        return new(events, false);
+    }
+
+    public static Dictionary<string,string>? ApprovedValues(string entity, string? json)
+    {
+        if (json is null) return null;
+        string[] fields = entity switch {
+            "users" => ["username", "role", "account_status", "is_active"],
+            "production_jobs" => ["stage"],
+            _ => []
+        };
+        Dictionary<string,string> values = [];
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind != JsonValueKind.Object) return values;
+        foreach (var field in fields)
+            if (document.RootElement.TryGetProperty(field, out var value) &&
+                value.ValueKind is JsonValueKind.String or JsonValueKind.True or JsonValueKind.False)
+                values[field] = value.ToString();
+        return values;
+    }
+}

@@ -35,6 +35,8 @@ public sealed class PostgresUserManagementTests
         var migration = await File.ReadAllTextAsync(Path.Combine(root!.FullName, "database/migrations/003_user_account_status.sql"));
         // Require an empty, dedicated fixture rather than dropping any pre-existing tables.
         Assert.Equal(DBNull.Value, await Scalar("SELECT to_regclass('public.users')"));
+        Assert.Equal(DBNull.Value, await Scalar("SELECT to_regclass('public.audit_logs')"));
+        Assert.Equal(DBNull.Value, await Scalar("SELECT to_regprocedure('public.fn_audit_changes()')"));
         await Execute("""
             CREATE TABLE public.users (
                 user_id SERIAL PRIMARY KEY, username VARCHAR(50) UNIQUE NOT NULL,
@@ -46,6 +48,13 @@ public sealed class PostgresUserManagementTests
         try
         {
             await Execute(migration); await Execute(migration);
+            var schema = await File.ReadAllTextAsync(Path.Combine(root.FullName, "database/schema.sql"));
+            var auditStart = schema.IndexOf("CREATE TABLE IF NOT EXISTS audit_logs (", StringComparison.Ordinal);
+            var auditEnd = schema.IndexOf(");", auditStart, StringComparison.Ordinal);
+            await Execute(schema[auditStart..(auditEnd + 2)]);
+            var auditMigration = await File.ReadAllTextAsync(Path.Combine(root.FullName, "database/migrations/011_users_audit.sql"));
+            await Execute(auditMigration);
+            await Execute(auditMigration);
             var passwords = new PasswordService();
             var owner = new User(0, "first", "", "First Owner", Roles.Owner, true);
             await using (var seed = new NpgsqlCommand("INSERT INTO public.users (username,password_hash,full_name,role) VALUES ('first',@hash,'First Owner','OWNER')", connection))
@@ -54,6 +63,7 @@ public sealed class PostgresUserManagementTests
                 await seed.ExecuteNonQueryAsync();
             }
             var repo = new UserManagementRepository(database, passwords);
+            Assert.Equal(1L, await Scalar("SELECT count(*) FROM public.audit_logs WHERE entity_id=1 AND user_id IS NULL AND action='INSERT'"));
             var created = await repo.CreateAsync(1, "Assistant", "assistant", passwords.Hash(owner, "Dedicated fixture password 42!"), Roles.Assistant, default);
             Assert.Equal(UserWriteError.None, created.Error);
             Assert.Equal(UserWriteError.DuplicateUsername, (await repo.CreateAsync(1, "Duplicate", "ASSISTANT", "unused", Roles.Assistant, default)).Error);
@@ -61,6 +71,26 @@ public sealed class PostgresUserManagementTests
             { ExpectedRole = u.Role, ExpectedStatus = u.Status, ExpectedVersion = u.Version, Role = role ?? u.Role, Status = status, Confirmed = true };
             var suspended = await repo.ChangeAsync(1, created.User!.UserId, Change(created.User, "SUSPENDED"), default);
             Assert.Equal("SUSPENDED", suspended.User!.Status);
+            Assert.Equal(2L, await Scalar("SELECT count(*) FROM public.audit_logs WHERE entity_id=(SELECT user_id FROM public.users WHERE username='assistant')"));
+            Assert.Equal(2L, await Scalar("""
+                SELECT count(*) FROM public.audit_logs WHERE entity_name='users' AND user_id=1
+                AND entity_id=(SELECT user_id FROM public.users WHERE username='assistant')
+                AND CASE action
+                    WHEN 'INSERT' THEN old_values IS NULL AND
+                        new_values='{"username":"assistant","role":"ASSISTANT","account_status":"ACTIVE","is_active":true}'::jsonb
+                    WHEN 'UPDATE' THEN old_values='{"username":"assistant","role":"ASSISTANT","account_status":"ACTIVE","is_active":true}'::jsonb
+                        AND new_values='{"username":"assistant","role":"ASSISTANT","account_status":"SUSPENDED","is_active":false}'::jsonb
+                    ELSE false END
+                """));
+            await using (var rollback = await connection.BeginTransactionAsync())
+            {
+                await Execute("UPDATE public.users SET password_hash='fixture-only' WHERE username='assistant'");
+                Assert.Equal(3L, await Scalar("SELECT count(*) FROM public.audit_logs"));
+                await Execute("UPDATE public.users SET username='temporary' WHERE username='assistant'");
+                Assert.Equal(4L, await Scalar("SELECT count(*) FROM public.audit_logs"));
+                await rollback.RollbackAsync();
+            }
+            Assert.Equal(3L, await Scalar("SELECT count(*) FROM public.audit_logs"));
             var authRepo = new UserRepository(database);
             Assert.False((await authRepo.FindByIdAsync(created.User.UserId, default))!.IsActive);
             var restored = await repo.ChangeAsync(1, created.User.UserId, Change(suspended.User, "ACTIVE"), default);
@@ -84,7 +114,7 @@ public sealed class PostgresUserManagementTests
         }
         finally
         {
-            await Execute("DROP TABLE public.users; DROP FUNCTION public.sync_user_account_status()");
+            await Execute("DROP TABLE IF EXISTS public.audit_logs; DROP TABLE public.users; DROP FUNCTION IF EXISTS public.fn_audit_changes(); DROP FUNCTION public.sync_user_account_status()");
         }
     }
 }

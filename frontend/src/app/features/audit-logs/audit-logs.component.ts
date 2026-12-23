@@ -1,4 +1,4 @@
-import { DatePipe, KeyValuePipe } from '@angular/common';
+import { KeyValuePipe } from '@angular/common';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -7,7 +7,7 @@ import { Subscription } from 'rxjs';
 import { AuditEvent, AuditLogsService } from './audit-logs.service';
 
 @Component({
-  standalone: true, imports: [DatePipe, KeyValuePipe, ReactiveFormsModule, RouterLink],
+  standalone: true, imports: [KeyValuePipe, ReactiveFormsModule, RouterLink],
   templateUrl: './audit-logs.component.html', styleUrl: './audit-logs.component.scss'
 })
 export class AuditLogsComponent {
@@ -24,6 +24,20 @@ export class AuditLogsComponent {
   readonly error = signal('');
   readonly hasNext = signal(false);
   readonly page = signal(1);
+  private readonly colombo = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Colombo', year: 'numeric', month: 'short', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', hour12: true
+  });
+
+  timestamp(value: string | null) {
+    return value ? this.colombo.format(new Date(value)) + ' (SLST)' : 'Unavailable';
+  }
+
+  actor(row: AuditEvent) {
+    if (row.actorId === null)
+      return row.action === 'LOGIN_FAILED' ? 'Anonymous login attempt' : 'System / unattributed';
+    return row.actorName ? row.actorName + ' (#' + row.actorId + ')' : 'User #' + row.actorId;
+  }
 
   constructor() { this.load(1); }
   apply() {

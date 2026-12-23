@@ -25,6 +25,7 @@ builder.Services.AddSingleton<IPasswordService, PasswordService>();
 builder.Services.AddSingleton<IUserRepository, UserRepository>();
 builder.Services.AddSingleton<IUserManagementRepository, UserManagementRepository>();
 builder.Services.AddSingleton<IAuditLogsRepository, AuditLogsRepository>();
+builder.Services.AddSingleton<ISessionAudit, SecurityAuditRepository>();
 builder.Services.AddSingleton<UserManagementService>();
 builder.Services.AddSingleton<IPermissionRepository, PermissionRepository>();
 builder.Services.AddSingleton<PermissionService>();

@@ -14,10 +14,10 @@
 @else {
   @if (rows().length) {
     <div class="scroll"><table><caption>Recorded events</caption>
-      <thead><tr><th>Timestamp (UTC)</th><th>Actor</th><th>Action</th><th>Entity</th><th>Record ID</th><th>Details</th></tr></thead>
+      <thead><tr><th>Timestamp</th><th>Actor</th><th>Action</th><th>Entity</th><th>Record ID</th><th>Details</th></tr></thead>
       <tbody>@for (row of rows(); track row.logId) {
-        <tr><td>{{ (row.createdAt | date:'yyyy-MM-dd HH:mm:ss':'UTC') || 'Unavailable' }}</td>
-        <td>{{ row.actorName || (row.actorId === null ? 'System / unattributed' : 'User #' + row.actorId) }}</td>
+        <tr><td>{{ timestamp(row.createdAt) }}</td>
+        <td>{{ actor(row) }}</td>
         <td>{{row.action}}</td><td>{{row.entity}}</td><td>{{row.recordId}}</td>
         <td><button (click)="selected.set(row)" [attr.aria-label]="'View event ' + row.logId">View</button></td></tr>
       }</tbody></table></div>
@@ -27,10 +27,20 @@
 }
 @if (selected(); as row) {
   <section aria-live="polite"><h2>Event #{{row.logId}} · {{row.action}}</h2>
+    <dl><dt>Timestamp</dt><dd>{{ timestamp(row.createdAt) }}</dd>
+      <dt>Actor</dt><dd>{{ actor(row) }}</dd>
+      <dt>{{ ['authentication','users','assistant_user_permissions'].includes(row.entity) ? 'Affected account' : 'Affected record' }}</dt>
+      <dd>{{ row.recordId === null ? 'Not recorded' : '#' + row.recordId }}</dd>
+    </dl>
+    @if (row.before !== null || row.after !== null) {
     <div class="values">@for (side of [{label:'Before', data:row.before}, {label:'After', data:row.after}]; track side.label) {
       <div><h3>{{side.label}}</h3><dl>@for (field of side.data | keyvalue; track field.key) {
         <dt>{{field.key}}</dt><dd>{{field.value}}</dd>
       } @empty { <dd>No recorded values</dd> }</dl></div>
-    }</div><button (click)="selected.set(null)">Close details</button>
+    }</div>
+    } @else if (row.action === 'PERMISSION_CHANGED') {
+      <p>Permission values were not recorded for this change.</p>
+    }
+    <button (click)="selected.set(null)">Close details</button>
   </section>
 }

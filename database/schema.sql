@@ -147,7 +147,11 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     user_id INT REFERENCES users(user_id) ON DELETE SET NULL,
     action VARCHAR(50) NOT NULL,
     entity_name VARCHAR(50) NOT NULL,
-    entity_id INT NOT NULL,
+    entity_id INT,
+    CONSTRAINT audit_logs_anonymous_login_target CHECK (
+        entity_id IS NOT NULL OR
+        (action = 'LOGIN_FAILED' AND entity_name = 'authentication' AND user_id IS NULL)
+    ),
     old_values JSONB,
     new_values JSONB,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP

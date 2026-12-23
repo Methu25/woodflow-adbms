@@ -20,7 +20,7 @@ namespace WoodFlow.Api.Controllers;
 [Route("api/auth")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AuthController(IAuthenticationService authentication, IAntiforgery antiforgery,
-    AccountSessionService sessions, AccountLoginThrottle throttle) : ControllerBase
+    AccountSessionService sessions, AccountLoginThrottle throttle, ISessionAudit audit) : ControllerBase
 {
     [HttpGet("csrf")]
     [AllowAnonymous]
@@ -46,13 +46,21 @@ public sealed class AuthController(IAuthenticationService authentication, IAntif
         }
         var user = await authentication.LoginAsync(request, cancellationToken);
         if (user is null)
+        {
+            await RecordSessionEvent(SessionAuditEvent.LoginFailed, null, cancellationToken);
             return Unauthorized(new { message = "Unable to sign in." });
+        }
         var session = await sessions.StartAsync(user, cancellationToken);
-        if (session is null) return Unauthorized(new { message = "Unable to sign in." });
+        if (session is null)
+        {
+            await RecordSessionEvent(SessionAuditEvent.LoginFailed, null, cancellationToken);
+            return Unauthorized(new { message = "Unable to sign in." });
+        }
         await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
             AccountPrincipal.Create(user, session.Handle),
             new AuthenticationProperties { IsPersistent = false, AllowRefresh = false, ExpiresUtc = session.ExpiresAt });
         Response.Cookies.Delete("XSRF-TOKEN", new CookieOptions { Secure = true, Path = "/" });
+        await RecordSessionEvent(SessionAuditEvent.LoginSuccess, user.UserId, cancellationToken);
         return Ok(AuthenticationService.ToResponse(user));
     }
 
@@ -61,11 +69,25 @@ public sealed class AuthController(IAuthenticationService authentication, IAntif
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
         // Commit revocation before reporting success or removing the browser cookie. Fail closed on DB errors.
-        await sessions.RevokeAsync(int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!),
+        var actor = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        await sessions.RevokeAsync(actor,
             User.FindFirstValue(AccountPrincipal.SessionHandle), ct);
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        await RecordSessionEvent(SessionAuditEvent.Logout, actor, ct);
         Response.Cookies.Delete("XSRF-TOKEN", new CookieOptions { Secure = true, Path = "/" });
         return NoContent();
+    }
+
+    // Session decisions are already made. An audit outage must not prevent logout
+    // or change a login result. Report the event type only, never request details.
+    private async Task RecordSessionEvent(SessionAuditEvent action, int? actor, CancellationToken ct)
+    {
+        try { await audit.RecordAsync(action, actor, ct); }
+        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException
+            or TimeoutException or OperationCanceledException)
+        {
+            Console.Error.WriteLine($"Could not persist session audit event {action}.");
+        }
     }
 
     [HttpGet("me")]

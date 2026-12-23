@@ -38,7 +38,7 @@ public sealed class AuditLogsRepository(Database database) : IAuditLogsRepositor
             var entity = reader.GetString(5);
             events.Add(new(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetDateTime(1),
                 reader.IsDBNull(2) ? null : reader.GetInt32(2), reader.IsDBNull(3) ? null : reader.GetString(3),
-                reader.GetString(4), entity, reader.GetInt32(6),
+                reader.GetString(4), entity, reader.IsDBNull(6) ? null : reader.GetInt32(6),
                 ApprovedValues(entity, reader.IsDBNull(7) ? null : reader.GetString(7)),
                 ApprovedValues(entity, reader.IsDBNull(8) ? null : reader.GetString(8))));
         }
@@ -56,6 +56,26 @@ public sealed class AuditLogsRepository(Database database) : IAuditLogsRepositor
         Dictionary<string,string> values = [];
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Object) return values;
+        if (entity == "users" && document.RootElement.TryGetProperty("request_id", out var requestId)
+            && requestId.ValueKind == JsonValueKind.String && requestId.TryGetGuid(out var id))
+        {
+            values["Recovery request"] = id.ToString();
+            if (document.RootElement.TryGetProperty("approved_by_owner_id", out var owner)
+                && owner.ValueKind == JsonValueKind.Number && owner.TryGetInt32(out var ownerId))
+                values["Approved by"] = $"Owner #{ownerId}";
+        }
+        if (entity == "assistant_user_permissions")
+        {
+            if (document.RootElement.TryGetProperty("mode", out var mode) && mode.ValueKind == JsonValueKind.String)
+                values["Mode"] = mode.GetString()!;
+            if (document.RootElement.TryGetProperty("permissions", out var grants) && grants.ValueKind == JsonValueKind.Array)
+            {
+                var keys = grants.EnumerateArray().Where(key => key.ValueKind == JsonValueKind.String)
+                    .Select(key => key.GetString()).ToArray();
+                values["Effective permissions"] = keys.Length == 0 ? "None" : string.Join(", ", keys);
+            }
+            return values;
+        }
         foreach (var field in fields)
             if (document.RootElement.TryGetProperty(field, out var value) &&
                 value.ValueKind is JsonValueKind.String or JsonValueKind.True or JsonValueKind.False)

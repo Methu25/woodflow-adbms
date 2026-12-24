@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 
 export interface AuditEvent {
   logId: string; createdAt: string | null; actorName: string | null; actorId: number | null;
-  action: string; entity: string; recordId: number | null;
+  action: string; entity: string; recordId: string | null;
   before: Record<string, string> | null; after: Record<string, string> | null;
 }
 

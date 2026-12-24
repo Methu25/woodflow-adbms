@@ -10,7 +10,7 @@ public sealed class AuditLogsRepository(Database database) : IAuditLogsRepositor
     {
         await using var connection = await database.OpenAsync(ct);
         await using var command = new NpgsqlCommand("""
-            SELECT a.log_id::text, a.created_at, a.user_id, u.full_name, a.action, a.entity_name, a.entity_id,
+            SELECT a.log_id::text, a.created_at, a.user_id, u.full_name, a.action, a.entity_name, a.entity_id::text,
                    a.old_values::text, a.new_values::text
             FROM public.audit_logs a LEFT JOIN public.users u ON u.user_id = a.user_id
             WHERE (@action = '' OR lower(a.action) = lower(@action))
@@ -38,7 +38,7 @@ public sealed class AuditLogsRepository(Database database) : IAuditLogsRepositor
             var entity = reader.GetString(5);
             events.Add(new(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetDateTime(1),
                 reader.IsDBNull(2) ? null : reader.GetInt32(2), reader.IsDBNull(3) ? null : reader.GetString(3),
-                reader.GetString(4), entity, reader.IsDBNull(6) ? null : reader.GetInt32(6),
+                reader.GetString(4), entity, reader.IsDBNull(6) ? null : reader.GetString(6),
                 ApprovedValues(entity, reader.IsDBNull(7) ? null : reader.GetString(7)),
                 ApprovedValues(entity, reader.IsDBNull(8) ? null : reader.GetString(8))));
         }
@@ -49,6 +49,8 @@ public sealed class AuditLogsRepository(Database database) : IAuditLogsRepositor
     {
         if (json is null) return null;
         string[] fields = entity switch {
+            "showroom_stock_movements" => ["product_id", "movement_type", "quantity_changed", "stock_before", "stock_after"],
+            "finished_furniture" => ["retail_price"],
             "users" => ["username", "role", "account_status", "is_active"],
             "production_jobs" => ["stage"],
             "showroom_invoices" => ["subtotal_amount", "discount_percent", "discount_amount", "total_amount", "payment_mode", "invoice_status"],

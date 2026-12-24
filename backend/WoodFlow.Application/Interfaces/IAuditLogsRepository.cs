@@ -15,7 +15,7 @@ public sealed class AuditLogQuery
 }
 
 public sealed record AuditEvent(string LogId, DateTime? CreatedAt, int? ActorId, string? ActorName,
-    string Action, string Entity, int? RecordId, Dictionary<string,string>? Before, Dictionary<string,string>? After);
+    string Action, string Entity, string? RecordId, Dictionary<string,string>? Before, Dictionary<string,string>? After);
 public sealed record AuditPage(List<AuditEvent> Events, bool HasNext);
 public interface IAuditLogsRepository
 {

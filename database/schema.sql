@@ -147,7 +147,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     user_id INT REFERENCES users(user_id) ON DELETE SET NULL,
     action VARCHAR(50) NOT NULL,
     entity_name VARCHAR(50) NOT NULL,
-    entity_id INT,
+    entity_id BIGINT,
     CONSTRAINT audit_logs_anonymous_login_target CHECK (
         entity_id IS NOT NULL OR
         (action = 'LOGIN_FAILED' AND entity_name = 'authentication' AND user_id IS NULL)
@@ -161,10 +161,10 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 -- Users & Roles audit
 -- ============================================================================
 CREATE OR REPLACE FUNCTION public.fn_audit_changes() RETURNS trigger
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $$
 DECLARE
     event_action text := TG_OP;
-    affected_id integer;
+    affected_id bigint;
     before_values jsonb;
     after_values jsonb;
 BEGIN
@@ -173,6 +173,18 @@ BEGIN
     END IF;
 
     CASE TG_TABLE_NAME
+    WHEN 'showroom_stock_movements' THEN
+        affected_id := NEW.movement_id;
+        event_action := 'SHOWROOM_MANUAL_STOCK_MOVEMENT';
+        after_values := jsonb_build_object(
+            'product_id', NEW.product_id, 'movement_type', NEW.movement_type,
+            'quantity_changed', NEW.quantity_changed,
+            'stock_before', NEW.stock_before, 'stock_after', NEW.stock_after);
+    WHEN 'finished_furniture' THEN
+        affected_id := NEW.product_id;
+        event_action := 'SHOWROOM_RETAIL_PRICE_CHANGED';
+        before_values := jsonb_build_object('retail_price', OLD.retail_price);
+        after_values := jsonb_build_object('retail_price', NEW.retail_price);
     WHEN 'users' THEN
         IF TG_OP IN ('UPDATE', 'DELETE') THEN
             affected_id := OLD.user_id;
@@ -267,7 +279,7 @@ BEGIN
         event_action, TG_TABLE_NAME, affected_id, before_values, after_values);
     RETURN NULL; -- AFTER row trigger
 END;
-$;
+$$;
 
 CREATE OR REPLACE TRIGGER trg_users_audit_changes
 AFTER INSERT OR UPDATE ON public.users
@@ -849,3 +861,13 @@ FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
 CREATE OR REPLACE TRIGGER trg_raw_material_consumptions_audit
 AFTER INSERT ON public.raw_material_consumptions
 FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE OR REPLACE TRIGGER trg_showroom_manual_movement_audit
+AFTER INSERT ON public.showroom_stock_movements
+FOR EACH ROW WHEN (current_setting('app.audit_inventory_source', true) = 'MANUAL')
+EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE OR REPLACE TRIGGER trg_showroom_retail_price_audit
+AFTER UPDATE OF retail_price ON public.finished_furniture
+FOR EACH ROW WHEN (OLD.retail_price IS DISTINCT FROM NEW.retail_price)
+EXECUTE FUNCTION public.fn_audit_changes();

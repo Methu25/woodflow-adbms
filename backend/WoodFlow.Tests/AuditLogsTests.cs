@@ -60,6 +60,7 @@ public sealed class AuditLogsTests
             Assert.Equal("Sam", repo.Query.Actor);
             Assert.Equal("users", repo.Query.Entity);
             Assert.Equal("UPDATE", repo.Query.Action);
+            Assert.Contains("\"recordId\":\"9007199254740993\"", await response.Content.ReadAsStringAsync());
             Assert.Contains("\"actorId\":null", await response.Content.ReadAsStringAsync());
         }
         else Assert.Null(repo.Query);
@@ -71,7 +72,7 @@ public sealed class AuditLogsTests
         public Task<AuditPage> ListAsync(AuditLogQuery query, CancellationToken ct)
         {
             Query = query;
-            return Task.FromResult(new AuditPage([new("1", null, null, null, "INSERT", "users", 1, null, null)], false));
+            return Task.FromResult(new AuditPage([new("1", null, null, null, "INSERT", "users", "9007199254740993", null, null)], false));
         }
     }
 }

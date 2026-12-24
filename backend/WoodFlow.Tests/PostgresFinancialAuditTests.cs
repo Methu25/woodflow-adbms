@@ -47,14 +47,14 @@ public sealed class PostgresFinancialAuditTests
             .CreateDelegate<Func<NpgsqlConnection, NpgsqlTransaction, int, CancellationToken, Task>>();
         await setter(connection, tx, actor, default);
 
-        var rows = new List<(string Table, string Key, int Id)>();
+        var rows = new List<(string Table, string Key, long Id)>();
         async Task<int> Insert(string table, string key, string fields, params object[] values)
         {
             int id = await Scalar<int>($"INSERT INTO {table} {fields} RETURNING {key}", values);
             rows.Add((table, key, id));
             return id;
         }
-        async Task Event(string table, int id, string action, object? before, object after, int total)
+        async Task Event(string table, long id, string action, object? before, object after, int total)
         {
             var count = await Scalar<long>("SELECT count(*) FROM audit_logs WHERE entity_name=$1 AND entity_id=$2", table, id);
             Assert.True(count == total, $"{table}/{id} expected {total} audit rows after {action}, found {count}.");
@@ -126,6 +126,33 @@ public sealed class PostgresFinancialAuditTests
         await Event("raw_material_consumptions", consumption, "RAW_MATERIAL_ISSUED", null, new {
             material_id = material, quantity_issued = 2.75m, unit_cost_at_time = 4.25m
         }, 1);
+
+        int product = await Insert("finished_furniture", "product_id",
+            "(sku_code,item_name,category,retail_price,current_stock) VALUES ($1,'Audit item','Bed',125,5)", label);
+        await Scalar<int>("UPDATE finished_furniture SET retail_price=150 WHERE product_id=$1 RETURNING product_id", product);
+        await Event("finished_furniture", product, "SHOWROOM_RETAIL_PRICE_CHANGED",
+            new { retail_price = 125 }, new { retail_price = 150 }, 1);
+        await Scalar<int>("UPDATE finished_furniture SET retail_price=150 WHERE product_id=$1 RETURNING product_id", product);
+        await Event("finished_furniture", product, "SHOWROOM_RETAIL_PRICE_CHANGED",
+            new { retail_price = 125 }, new { retail_price = 150 }, 1);
+
+        // Same movement type and actor for both writes: only the source marker differs.
+        const string movementSql = """
+            INSERT INTO showroom_stock_movements(movement_id,product_id,movement_type,quantity_changed,stock_before,stock_after)
+            VALUES ($1,$2,'POS_SALE',-1,5,4) RETURNING movement_id
+            """;
+        const long largeId = 9007199254740993L;
+        long automatic = await Scalar<long>(movementSql, largeId + 1, product);
+        rows.Add(("showroom_stock_movements", "movement_id", automatic));
+        Assert.Equal(0L, await Scalar<long>(
+            "SELECT count(*) FROM audit_logs WHERE entity_name='showroom_stock_movements' AND entity_id=$1", automatic));
+        await Scalar<string>("SELECT set_config('app.audit_inventory_source','MANUAL',true)");
+        long manual = await Scalar<long>(movementSql, largeId, product);
+        rows.Add(("showroom_stock_movements", "movement_id", manual));
+        await Event("showroom_stock_movements", manual, "SHOWROOM_MANUAL_STOCK_MOVEMENT", null,
+            new { product_id = product, movement_type = "POS_SALE", quantity_changed = -1, stock_before = 5, stock_after = 4 }, 1);
+        Assert.Equal("9007199254740993", await Scalar<string>(
+            "SELECT entity_id::text FROM audit_logs WHERE entity_name='showroom_stock_movements' AND entity_id=$1", manual));
 
         await tx.RollbackAsync();
         await using var context = new NpgsqlCommand("SELECT nullif(current_setting('app.current_user_id',true),'') IS NULL", connection);

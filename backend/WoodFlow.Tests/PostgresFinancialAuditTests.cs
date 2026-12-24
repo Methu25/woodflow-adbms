@@ -107,17 +107,25 @@ public sealed class PostgresFinancialAuditTests
             "(employee_id,amount,issued_by) VALUES ($1,20,$2)", employee, actor);
         var issued = new { employee_id = employee, amount = 20, is_settled = false };
         await Event("worker_advances", advance, "ADVANCE_ISSUED", null, issued, 1);
-        await Scalar<int>("UPDATE worker_advances SET is_settled=true WHERE advance_id=$1 RETURNING advance_id", advance);
+        await Scalar<int>("UPDATE worker_advances SET request_date=request_date WHERE advance_id=$1 RETURNING advance_id", advance);
+        await Event("worker_advances", advance, "ADVANCE_ISSUED", null, issued, 1);
+        const string creditFields = "(employee_id,stage_assigned,agreed_labor_cost,is_approved) VALUES ($1,'Audit fixture',$2,$3)";
+        await Insert("piecework_credits", "credit_id", creditFields, employee, 35m, true);
+        await Insert("piecework_credits", "credit_id", creditFields, employee, 50m, false);
+        Assert.Equal(115m, await Scalar<decimal>(
+            "CALL public.sp_settle_monthly_payroll($1,'2099-12',NULL)", employee));
         var settled = issued with { is_settled = true };
         await Event("worker_advances", advance, "ADVANCE_SETTLED", issued, settled, 2);
         await Scalar<int>("UPDATE worker_advances SET is_settled=true WHERE advance_id=$1 RETURNING advance_id", advance);
         await Event("worker_advances", advance, "ADVANCE_SETTLED", issued, settled, 2);
 
-        int payroll = await Insert("monthly_payroll_settlements", "settlement_id",
-            "(employee_id,settlement_period,base_salary_paid,total_piecework_earned,advances_deducted,net_payout) VALUES ($1,'2099-12',100,0,20,80)", employee);
+        Assert.Equal(1L, await Scalar<long>(
+            "SELECT count(*) FROM monthly_payroll_settlements WHERE employee_id=$1", employee));
+        int payroll = await Scalar<int>("SELECT settlement_id FROM monthly_payroll_settlements WHERE employee_id=$1", employee);
+        rows.Add(("monthly_payroll_settlements", "settlement_id", payroll));
         await Event("monthly_payroll_settlements", payroll, "PAYROLL_SETTLEMENT_POSTED", null, new {
             employee_id = employee, settlement_period = "2099-12", base_salary_paid = 100,
-            total_piecework_earned = 0, advances_deducted = 20, net_payout = 80
+            total_piecework_earned = 35, advances_deducted = 20, net_payout = 115
         }, 1);
 
         int material = await Insert("raw_materials", "material_id",
@@ -137,6 +145,16 @@ public sealed class PostgresFinancialAuditTests
 
         int product = await Insert("finished_furniture", "product_id",
             "(sku_code,item_name,category,retail_price,current_stock) VALUES ($1,'Audit item','Bed',125,5)", label);
+        await Insert("showroom_invoice_items", "item_id",
+            "(invoice_id,product_id,quantity,unit_price) VALUES ($1,$2,1,100)", invoice, product);
+        Assert.Equal(4, await Scalar<int>("SELECT current_stock FROM finished_furniture WHERE product_id=$1", product));
+        long saleMovement = await Scalar<long>("""
+            SELECT movement_id FROM showroom_stock_movements
+            WHERE product_id=$1 AND movement_type='POS_SALE' AND stock_before=5 AND stock_after=4
+            """, product);
+        rows.Add(("showroom_stock_movements", "movement_id", saleMovement));
+        Assert.Equal(0L, await Scalar<long>(
+            "SELECT count(*) FROM audit_logs WHERE entity_name='showroom_stock_movements' AND entity_id=$1", saleMovement));
         await Scalar<int>("UPDATE finished_furniture SET retail_price=150 WHERE product_id=$1 RETURNING product_id", product);
         await Event("finished_furniture", product, "SHOWROOM_RETAIL_PRICE_CHANGED",
             new { retail_price = 125 }, new { retail_price = 150 }, 1);

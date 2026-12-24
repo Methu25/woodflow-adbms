@@ -39,6 +39,14 @@ public sealed class PostgresFinancialAuditTests
         Assert.True(await Scalar<bool>("SELECT current_database() = $1 AND current_user = $2", database, role),
             "The connected database and role must match the dedicated audit test configuration.");
         await Scalar<string>("SELECT set_config('search_path','pg_catalog, public',true)");
+        // Resolve all carpentry 008 columns used by ticket creation and its return query before fixture writes.
+        await using (var prerequisites = new NpgsqlCommand("""
+            SELECT j.customer_name,j.priority,j.dimensions_spec,j.design_notes,
+                   f.estimated_board_feet,f.timber_requirements_notes,f.cutting_checklist_completed,
+                   f.jointing_checklist_completed,f.assembly_checklist_completed
+            FROM public.production_jobs j JOIN public.framework_logs f ON f.job_id=j.job_id LIMIT 0
+            """, connection, tx))
+            await prerequisites.ExecuteNonQueryAsync();
         int actor = await Scalar<int>("SELECT user_id FROM users WHERE username='kasun_cashier' AND user_id <> 1 AND is_active");
         // Bind the actual internal helper without widening its production visibility.
         var setter = typeof(PosCounterRepository).Assembly
@@ -154,8 +162,41 @@ public sealed class PostgresFinancialAuditTests
         Assert.Equal("9007199254740993", await Scalar<string>(
             "SELECT entity_id::text FROM audit_logs WHERE entity_name='showroom_stock_movements' AND entity_id=$1", manual));
 
+        const string jobFields = "(job_ticket_no,furniture_type,timber_type) VALUES ($1,'Chair','Teak')";
+        int automaticJob = await Insert("production_jobs", "job_id", jobFields, label);
+        Assert.Equal(0L, await Scalar<long>(
+            "SELECT count(*) FROM audit_logs WHERE entity_name='production_jobs' AND entity_id=$1", automaticJob));
+        await Scalar<string>("SELECT set_config('app.audit_production_source','WORKSHOP_TICKET',true)");
+        int workshopJob = await Insert("production_jobs", "job_id", jobFields, label + "-W");
+        await Event("production_jobs", workshopJob, "PRODUCTION_JOB_CREATED", null, new { stage = "DESIGN_APPROVAL" }, 1);
+
+        await tx.SaveAsync("before_stage_change");
+        await Insert("framework_logs", "framework_id", "(job_id,design_approved) VALUES ($1,true)", workshopJob);
+        const string approveStage = """
+            UPDATE production_jobs SET current_stage='TIMBER_CUTTING_FRAMEWORK' WHERE job_id=$1 RETURNING current_stage
+            """;
+        var design = new { stage = "DESIGN_APPROVAL" };
+        var framework = new { stage = "TIMBER_CUTTING_FRAMEWORK" };
+        Assert.Equal(framework.stage, await Scalar<string>(approveStage, workshopJob));
+        await Event("production_jobs", workshopJob, "STAGE_CHANGE", design, framework, 2);
+        Assert.Equal(framework.stage, await Scalar<string>(approveStage, workshopJob));
+        await Event("production_jobs", workshopJob, "STAGE_CHANGE", design, framework, 2);
+        await Scalar<string>("SELECT set_config('app.current_user_id','',true)");
+        await Insert("framework_logs", "framework_id", "(job_id,design_approved) VALUES ($1,true)", automaticJob);
+        Assert.Equal(framework.stage, await Scalar<string>(approveStage, automaticJob));
+        Assert.Equal(1L, await Scalar<long>("""
+            SELECT count(*) FROM audit_logs WHERE entity_name='production_jobs' AND entity_id=$1
+                AND action='STAGE_CHANGE' AND user_id IS NULL
+            """, automaticJob));
+        await tx.RollbackAsync("before_stage_change");
+        Assert.Equal(design.stage, await Scalar<string>("SELECT current_stage FROM production_jobs WHERE job_id=$1", workshopJob));
+        await Event("production_jobs", workshopJob, "PRODUCTION_JOB_CREATED", null, design, 1);
+
         await tx.RollbackAsync();
-        await using var context = new NpgsqlCommand("SELECT nullif(current_setting('app.current_user_id',true),'') IS NULL", connection);
+        await using var context = new NpgsqlCommand("""
+            SELECT nullif(current_setting('app.current_user_id',true),'') IS NULL
+               AND nullif(current_setting('app.audit_production_source',true),'') IS NULL
+            """, connection);
         Assert.Equal(true, await context.ExecuteScalarAsync());
         foreach (var (table, key, id) in rows)
         {

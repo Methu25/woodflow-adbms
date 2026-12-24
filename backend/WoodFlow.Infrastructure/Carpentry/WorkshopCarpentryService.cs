@@ -1,3 +1,4 @@
+using WoodFlow.Infrastructure.Repositories;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -94,7 +95,7 @@ public class WorkshopCarpentryService : IWorkshopCarpentryService
         return null;
     }
 
-    public async Task<ProductionJobSummaryDto> CreateJobTicketAsync(CreateJobTicketRequest request)
+    public async Task<ProductionJobSummaryDto> CreateJobTicketAsync(int actorId, CreateJobTicketRequest request)
     {
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync();
@@ -122,7 +123,14 @@ public class WorkshopCarpentryService : IWorkshopCarpentryService
             cmdJob.Parameters.AddWithValue("DimensionsSpec", request.DimensionsSpec);
             cmdJob.Parameters.AddWithValue("DesignNotes", (object?)request.DesignNotes ?? DBNull.Value);
 
+            await FinancialAuditContext.SetAsync(conn, tx, actorId, default);
+            await using var source = new NpgsqlCommand(
+                "SELECT set_config('app.audit_production_source', @source, true)", conn, tx);
+            var sourceValue = source.Parameters.AddWithValue("source", "WORKSHOP_TICKET");
+            await source.ExecuteNonQueryAsync();
             var jobId = (int)(await cmdJob.ExecuteScalarAsync())!;
+            sourceValue.Value = "";
+            await source.ExecuteNonQueryAsync();
 
             var insertLogSql = @"
                 INSERT INTO framework_logs (
@@ -148,7 +156,7 @@ public class WorkshopCarpentryService : IWorkshopCarpentryService
         }
     }
 
-    public async Task<ProductionJobSummaryDto> ApproveDesignAsync(int jobId, ApproveDesignRequest request)
+    public async Task<ProductionJobSummaryDto> ApproveDesignAsync(int actorId, int jobId, ApproveDesignRequest request)
     {
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync();
@@ -156,6 +164,7 @@ public class WorkshopCarpentryService : IWorkshopCarpentryService
 
         try
         {
+            await FinancialAuditContext.SetAsync(conn, tx, actorId, default);
             var updateLogSql = @"
                 INSERT INTO framework_logs (job_id, design_approved, design_approved_date)
                 VALUES (@JobId, TRUE, NOW())
@@ -233,7 +242,7 @@ public class WorkshopCarpentryService : IWorkshopCarpentryService
         return (await GetJobByIdAsync(jobId))!;
     }
 
-    public async Task<ProductionJobSummaryDto> CompleteFrameworkAsync(int jobId, CompleteFrameworkRequest request)
+    public async Task<ProductionJobSummaryDto> CompleteFrameworkAsync(int actorId, int jobId, CompleteFrameworkRequest request)
     {
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync();
@@ -241,6 +250,7 @@ public class WorkshopCarpentryService : IWorkshopCarpentryService
 
         try
         {
+            await FinancialAuditContext.SetAsync(conn, tx, actorId, default);
             var updateLogSql = @"
                 UPDATE framework_logs
                 SET framework_completed_date = NOW(),
@@ -282,11 +292,11 @@ public class WorkshopCarpentryService : IWorkshopCarpentryService
         await conn.OpenAsync();
 
         var sql = @"
-            SELECT audit_id, action, entity_name, entity_id, 
-                   old_values::text AS old_values, new_values::text AS new_values, timestamp
-            FROM audit_logs
+            SELECT log_id, action, entity_name, entity_id,
+                   old_values::text AS old_values, new_values::text AS new_values, created_at
+            FROM public.audit_logs
             WHERE (entity_name = 'production_jobs' AND entity_id = @JobId)
-            ORDER BY timestamp DESC;";
+            ORDER BY created_at DESC, log_id DESC;";
 
         await using var cmd = new NpgsqlCommand(sql, conn);
         cmd.Parameters.AddWithValue("JobId", jobId);
@@ -295,10 +305,10 @@ public class WorkshopCarpentryService : IWorkshopCarpentryService
         while (await reader.ReadAsync())
         {
             list.Add(new JobStageHistoryDto(
-                reader.GetInt32(0),
+                reader.GetInt64(0),
                 reader.GetString(1),
                 reader.GetString(2),
-                reader.IsDBNull(3) ? null : reader.GetInt32(3),
+                reader.IsDBNull(3) ? null : reader.GetInt64(3),
                 reader.IsDBNull(4) ? null : reader.GetString(4),
                 reader.IsDBNull(5) ? null : reader.GetString(5),
                 reader.GetDateTime(6)

@@ -185,6 +185,13 @@ BEGIN
         event_action := 'SHOWROOM_RETAIL_PRICE_CHANGED';
         before_values := jsonb_build_object('retail_price', OLD.retail_price);
         after_values := jsonb_build_object('retail_price', NEW.retail_price);
+    WHEN 'production_jobs' THEN
+        IF current_setting('app.audit_production_source', true) IS DISTINCT FROM 'WORKSHOP_TICKET' THEN
+            RETURN NULL;
+        END IF;
+        affected_id := NEW.job_id;
+        event_action := 'PRODUCTION_JOB_CREATED';
+        after_values := jsonb_build_object('stage', NEW.current_stage);
     WHEN 'users' THEN
         IF TG_OP IN ('UPDATE', 'DELETE') THEN
             affected_id := OLD.user_id;
@@ -397,6 +404,10 @@ CREATE TABLE IF NOT EXISTS production_jobs (
             'QUALITY_INSPECTION',        -- Stage 5
             'DELIVERY'                   -- Stage 6
         )),
+    customer_name VARCHAR(100) DEFAULT 'Walk-in Workshop Customer',
+    priority VARCHAR(20) DEFAULT 'NORMAL',
+    dimensions_spec VARCHAR(100) DEFAULT 'Standard Dimensions',
+    design_notes TEXT,
     target_delivery_date DATE,
     is_completed BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -410,6 +421,11 @@ CREATE TABLE IF NOT EXISTS framework_logs (
     design_approved_date TIMESTAMP WITH TIME ZONE,
     timber_cut_date TIMESTAMP WITH TIME ZONE,
     framework_completed_date TIMESTAMP WITH TIME ZONE,
+    timber_requirements_notes TEXT,
+    estimated_board_feet DECIMAL(10,2) DEFAULT 0.00,
+    cutting_checklist_completed BOOLEAN DEFAULT FALSE,
+    jointing_checklist_completed BOOLEAN DEFAULT FALSE,
+    assembly_checklist_completed BOOLEAN DEFAULT FALSE,
     lead_carpenter_id INT -- References employees table
 );
 
@@ -659,13 +675,15 @@ FOR EACH ROW
 EXECUTE FUNCTION fn_trg_deduct_showroom_stock();
 
 -- D. Trigger: Log Workshop Stage Transitions into Audit Logs (Member 3 & 4)
-CREATE OR REPLACE FUNCTION fn_trg_log_stage_change()
+CREATE OR REPLACE FUNCTION public.fn_trg_log_stage_change()
 RETURNS TRIGGER AS $$
 BEGIN
     IF OLD.current_stage IS DISTINCT FROM NEW.current_stage THEN
-        INSERT INTO audit_logs (
-            action, entity_name, entity_id, old_values, new_values
+        -- Missing or cleared transaction context leaves legacy and automatic actions unattributed.
+        INSERT INTO public.audit_logs (
+            user_id, action, entity_name, entity_id, old_values, new_values
         ) VALUES (
+            NULLIF(current_setting('app.current_user_id', true), '')::integer,
             'STAGE_CHANGE', 'production_jobs', NEW.job_id,
             jsonb_build_object('stage', OLD.current_stage),
             jsonb_build_object('stage', NEW.current_stage)
@@ -871,3 +889,7 @@ CREATE OR REPLACE TRIGGER trg_showroom_retail_price_audit
 AFTER UPDATE OF retail_price ON public.finished_furniture
 FOR EACH ROW WHEN (OLD.retail_price IS DISTINCT FROM NEW.retail_price)
 EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE OR REPLACE TRIGGER trg_workshop_job_created_audit
+AFTER INSERT ON public.production_jobs
+FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();

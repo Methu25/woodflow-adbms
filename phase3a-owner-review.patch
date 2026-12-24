@@ -1,0 +1,237 @@
+diff --git a/backend/WoodFlow.Api/Controllers/RawMaterialsController.cs b/backend/WoodFlow.Api/Controllers/RawMaterialsController.cs
+index 95b28f3..ef90e94 100644
+--- a/backend/WoodFlow.Api/Controllers/RawMaterialsController.cs
++++ b/backend/WoodFlow.Api/Controllers/RawMaterialsController.cs
+@@ -1,3 +1,4 @@
++using System.Security.Claims;
+ using Microsoft.AspNetCore.Authorization;
+ using Microsoft.AspNetCore.Mvc;
+ using WoodFlow.Application.DTOs;
+@@ -91,9 +92,13 @@ public sealed class RawMaterialsController(RawMaterialService service) : Control
+         [FromBody] PostGoodsReceiptRequest request,
+         CancellationToken ct)
+     {
++        if (User.Identity?.IsAuthenticated != true ||
++            !int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId <= 0)
++            return Forbid();
++
+         try
+         {
+-            var grn = await service.PostGoodsReceiptAsync(request, ct);
++            var grn = await service.PostGoodsReceiptAsync(actorId, request, ct);
+             return Ok(grn);
+         }
+         catch (ArgumentException ex)
+@@ -123,9 +128,13 @@ public sealed class RawMaterialsController(RawMaterialService service) : Control
+         [FromBody] IssueMaterialRequest request,
+         CancellationToken ct)
+     {
++        if (User.Identity?.IsAuthenticated != true ||
++            !int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId <= 0)
++            return Forbid();
++
+         try
+         {
+-            var issued = await service.IssueMaterialToJobAsync(request, ct);
++            var issued = await service.IssueMaterialToJobAsync(actorId, request, ct);
+             return Ok(issued);
+         }
+         catch (ArgumentException ex)
+diff --git a/backend/WoodFlow.Application/Services/RawMaterialService.cs b/backend/WoodFlow.Application/Services/RawMaterialService.cs
+index 833cd84..13e5db4 100644
+--- a/backend/WoodFlow.Application/Services/RawMaterialService.cs
++++ b/backend/WoodFlow.Application/Services/RawMaterialService.cs
+@@ -124,7 +124,7 @@ public sealed class RawMaterialService(IRawMaterialRepository repository)
+         return result is null ? null : ToDto(result);
+     }
+ 
+-    public async Task<GoodsReceiptDto> PostGoodsReceiptAsync(PostGoodsReceiptRequest req, CancellationToken ct = default)
++    public async Task<GoodsReceiptDto> PostGoodsReceiptAsync(int actorId, PostGoodsReceiptRequest req, CancellationToken ct = default)
+     {
+         if (req.QuantityReceived <= 0)
+             throw new ArgumentException("Quantity received must be greater than zero.");
+@@ -134,6 +134,7 @@ public sealed class RawMaterialService(IRawMaterialRepository repository)
+             throw new ArgumentException("Moisture percentage must be between 0 and 100.");
+ 
+         var grn = await repository.RecordGoodsReceiptAsync(
++            actorId,
+             req.MaterialId,
+             req.SupplierId,
+             req.QuantityReceived,
+@@ -183,12 +184,13 @@ public sealed class RawMaterialService(IRawMaterialRepository repository)
+         )).ToList();
+     }
+ 
+-    public async Task<JobMaterialDto> IssueMaterialToJobAsync(IssueMaterialRequest req, CancellationToken ct = default)
++    public async Task<JobMaterialDto> IssueMaterialToJobAsync(int actorId, IssueMaterialRequest req, CancellationToken ct = default)
+     {
+         if (req.QuantityIssued <= 0)
+             throw new ArgumentException("Quantity issued must be greater than zero.");
+ 
+         var record = await repository.RecordConsumptionAsync(
++            actorId,
+             string.IsNullOrWhiteSpace(req.JobId) ? "JOB-WORKSHOP-GEN" : req.JobId.Trim(),
+             req.MaterialId,
+             req.QuantityIssued,
+diff --git a/backend/WoodFlow.Application/Interfaces/IRawMaterialRepository.cs b/backend/WoodFlow.Application/Interfaces/IRawMaterialRepository.cs
+index 26f8f75..02c5f9f 100644
+--- a/backend/WoodFlow.Application/Interfaces/IRawMaterialRepository.cs
++++ b/backend/WoodFlow.Application/Interfaces/IRawMaterialRepository.cs
+@@ -9,9 +9,9 @@ public interface IRawMaterialRepository
+     Task<RawMaterial?> FindByCodeAsync(string materialCode, CancellationToken ct);
+     Task<RawMaterial> CreateAsync(RawMaterial material, int? preferredSupplierId, int? leadTimeDays, CancellationToken ct);
+     Task<RawMaterial?> UpdateAsync(RawMaterial material, CancellationToken ct);
+-    Task<GoodsReceiptNote> RecordGoodsReceiptAsync(int materialId, int? supplierId, decimal quantityReceived, decimal unitCost, decimal moisturePct, string receivedBy, string? notes, CancellationToken ct);
++    Task<GoodsReceiptNote> RecordGoodsReceiptAsync(int actorId, int materialId, int? supplierId, decimal quantityReceived, decimal unitCost, decimal moisturePct, string receivedBy, string? notes, CancellationToken ct);
+     Task<IReadOnlyList<GoodsReceiptNote>> ListGoodsReceiptsAsync(int limit, CancellationToken ct);
+-    Task<JobMaterialConsumption> RecordConsumptionAsync(string jobId, int materialId, decimal quantityIssued, string artisanName, string? notes, CancellationToken ct);
++    Task<JobMaterialConsumption> RecordConsumptionAsync(int actorId, string jobId, int materialId, decimal quantityIssued, string artisanName, string? notes, CancellationToken ct);
+     Task<IReadOnlyList<JobMaterialConsumption>> ListConsumptionsAsync(int limit, CancellationToken ct);
+     Task<IReadOnlyList<LowStockReorderItem>> ListLowStockReorderQueueAsync(CancellationToken ct);
+     Task<RawMaterialStockSummary> GetStockSummaryAsync(CancellationToken ct);
+diff --git a/backend/WoodFlow.Infrastructure/Repositories/RawMaterialRepository.cs b/backend/WoodFlow.Infrastructure/Repositories/RawMaterialRepository.cs
+index 99ce7ae..b95fbbe 100644
+--- a/backend/WoodFlow.Infrastructure/Repositories/RawMaterialRepository.cs
++++ b/backend/WoodFlow.Infrastructure/Repositories/RawMaterialRepository.cs
+@@ -369,7 +369,7 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
+     }
+ 
+     public async Task<GoodsReceiptNote> RecordGoodsReceiptAsync(
+-        int materialId, int? supplierId, decimal quantityReceived, decimal unitCost, decimal moisturePct, string receivedBy, string? notes, CancellationToken ct)
++        int actorId, int materialId, int? supplierId, decimal quantityReceived, decimal unitCost, decimal moisturePct, string receivedBy, string? notes, CancellationToken ct)
+     {
+         await using var connection = await database.OpenAsync(ct);
+         await EnsureExtendedSchemaAsync(connection, ct);
+@@ -377,6 +377,7 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
+         await using var tx = await connection.BeginTransactionAsync(ct);
+         try
+         {
++            await FinancialAuditContext.SetAsync(connection, tx, actorId, ct);
+             string materialCode;
+             string materialName;
+             string uom;
+@@ -520,7 +521,7 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
+     }
+ 
+     public async Task<JobMaterialConsumption> RecordConsumptionAsync(
+-        string jobId, int materialId, decimal quantityIssued, string artisanName, string? notes, CancellationToken ct)
++        int actorId, string jobId, int materialId, decimal quantityIssued, string artisanName, string? notes, CancellationToken ct)
+     {
+         await using var connection = await database.OpenAsync(ct);
+         await EnsureExtendedSchemaAsync(connection, ct);
+@@ -528,6 +529,7 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
+         await using var tx = await connection.BeginTransactionAsync(ct);
+         try
+         {
++            await FinancialAuditContext.SetAsync(connection, tx, actorId, ct);
+             const string lockSql = "SELECT current_stock, reorder_level, unit_of_measure, material_code, material_name, unit_cost FROM public.raw_materials WHERE material_id = @id FOR UPDATE";
+             await using var lockCmd = new NpgsqlCommand(lockSql, connection, tx);
+             lockCmd.Parameters.AddWithValue("id", materialId);
+diff --git a/backend/WoodFlow.Infrastructure/Repositories/AuditLogsRepository.cs b/backend/WoodFlow.Infrastructure/Repositories/AuditLogsRepository.cs
+index 28f30f7..5511ac0 100644
+--- a/backend/WoodFlow.Infrastructure/Repositories/AuditLogsRepository.cs
++++ b/backend/WoodFlow.Infrastructure/Repositories/AuditLogsRepository.cs
+@@ -53,6 +53,8 @@ public sealed class AuditLogsRepository(Database database) : IAuditLogsRepositor
+             "production_jobs" => ["stage"],
+             "showroom_invoices" => ["subtotal_amount", "discount_percent", "discount_amount", "total_amount", "payment_mode", "invoice_status"],
+             "pos_till_sessions" => ["opening_float", "expected_cash_amount", "counted_cash_amount", "variance_amount", "safe_deposit_cash", "session_status"],
++            "raw_material_receipts" => ["material_id", "supplier_id", "quantity_received", "unit_cost"],
++            "raw_material_consumptions" => ["material_id", "quantity_issued", "unit_cost_at_time"],
+             "worker_advances" => ["employee_id", "amount", "is_settled"],
+             "monthly_payroll_settlements" => ["employee_id", "settlement_period", "base_salary_paid", "total_piecework_earned", "advances_deducted", "net_payout"],
+             _ => []
+diff --git a/database/schema.sql b/database/schema.sql
+index 04f8c56..c620f8f 100644
+--- a/database/schema.sql
++++ b/database/schema.sql
+@@ -161,7 +161,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
+ -- Users & Roles audit
+ -- ============================================================================
+ CREATE OR REPLACE FUNCTION public.fn_audit_changes() RETURNS trigger
+-LANGUAGE plpgsql AS $$
++LANGUAGE plpgsql AS $
+ DECLARE
+     event_action text := TG_OP;
+     affected_id integer;
+@@ -229,6 +229,21 @@ BEGIN
+                 'amount', OLD.amount,
+                 'is_settled', OLD.is_settled);
+         END IF;
++    WHEN 'raw_material_receipts' THEN
++        affected_id := NEW.receipt_id;
++        event_action := 'RAW_MATERIAL_RECEIVED';
++        after_values := jsonb_build_object(
++            'material_id', NEW.material_id,
++            'supplier_id', NEW.supplier_id,
++            'quantity_received', NEW.quantity_received,
++            'unit_cost', NEW.unit_cost);
++    WHEN 'raw_material_consumptions' THEN
++        affected_id := NEW.consumption_id;
++        event_action := 'RAW_MATERIAL_ISSUED';
++        after_values := jsonb_build_object(
++            'material_id', NEW.material_id,
++            'quantity_issued', NEW.quantity_issued,
++            'unit_cost_at_time', NEW.unit_cost_at_time);
+     WHEN 'monthly_payroll_settlements' THEN
+         affected_id := NEW.settlement_id;
+         event_action := 'PAYROLL_SETTLEMENT_POSTED';
+@@ -252,7 +267,7 @@ BEGIN
+         event_action, TG_TABLE_NAME, affected_id, before_values, after_values);
+     RETURN NULL; -- AFTER row trigger
+ END;
+-$$;
++$;
+ 
+ CREATE OR REPLACE TRIGGER trg_users_audit_changes
+ AFTER INSERT OR UPDATE ON public.users
+@@ -787,3 +802,50 @@ FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
+ CREATE OR REPLACE TRIGGER trg_monthly_payroll_settlements_audit
+ AFTER INSERT ON public.monthly_payroll_settlements
+ FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
++
++CREATE TABLE IF NOT EXISTS public.suppliers (
++    supplier_id SERIAL PRIMARY KEY,
++    supplier_code VARCHAR(20) UNIQUE NOT NULL,
++    company_name VARCHAR(120) NOT NULL,
++    contact_person VARCHAR(100) NOT NULL DEFAULT '',
++    phone VARCHAR(30) NOT NULL DEFAULT '',
++    email VARCHAR(100) NOT NULL DEFAULT '',
++    address VARCHAR(200) NOT NULL DEFAULT '',
++    primary_category VARCHAR(50) NOT NULL DEFAULT 'Timber',
++    is_active BOOLEAN NOT NULL DEFAULT TRUE,
++    rating NUMERIC(3,2) NOT NULL DEFAULT 4.50,
++    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
++
++CREATE TABLE IF NOT EXISTS public.raw_material_receipts (
++    receipt_id SERIAL PRIMARY KEY,
++    grn_number VARCHAR(30) UNIQUE NOT NULL,
++    material_id INT NOT NULL REFERENCES public.raw_materials(material_id) ON DELETE RESTRICT,
++    supplier_id INT REFERENCES public.suppliers(supplier_id) ON DELETE SET NULL,
++    quantity_received NUMERIC(12,2) NOT NULL CHECK (quantity_received > 0),
++    unit_cost NUMERIC(12,2) NOT NULL CHECK (unit_cost >= 0),
++    moisture_pct NUMERIC(5,2) NOT NULL DEFAULT 12.00,
++    received_by VARCHAR(100) NOT NULL DEFAULT 'Workshop Foreman',
++    notes TEXT DEFAULT '',
++    received_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
++
++CREATE TABLE IF NOT EXISTS public.raw_material_consumptions (
++    consumption_id SERIAL PRIMARY KEY,
++    job_reference VARCHAR(50) NOT NULL DEFAULT 'JOB-WORKSHOP-GEN',
++    production_job_id INT REFERENCES public.production_jobs(job_id) ON DELETE SET NULL,
++    material_id INT NOT NULL REFERENCES public.raw_materials(material_id) ON DELETE RESTRICT,
++    quantity_issued NUMERIC(12,2) NOT NULL CHECK (quantity_issued > 0),
++    unit_cost_at_time NUMERIC(12,2) NOT NULL DEFAULT 0.00 CHECK (unit_cost_at_time >= 0),
++    artisan_name VARCHAR(100) NOT NULL DEFAULT 'Senior Artisan',
++    notes TEXT DEFAULT '',
++    issued_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
++
++CREATE OR REPLACE TRIGGER trg_raw_material_receipts_audit
++AFTER INSERT ON public.raw_material_receipts
++FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
++
++CREATE OR REPLACE TRIGGER trg_raw_material_consumptions_audit
++AFTER INSERT ON public.raw_material_consumptions
++FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();

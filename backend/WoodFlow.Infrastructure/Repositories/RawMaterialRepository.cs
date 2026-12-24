@@ -369,7 +369,7 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
     }
 
     public async Task<GoodsReceiptNote> RecordGoodsReceiptAsync(
-        int materialId, int? supplierId, decimal quantityReceived, decimal unitCost, decimal moisturePct, string receivedBy, string? notes, CancellationToken ct)
+        int actorId, int materialId, int? supplierId, decimal quantityReceived, decimal unitCost, decimal moisturePct, string receivedBy, string? notes, CancellationToken ct)
     {
         await using var connection = await database.OpenAsync(ct);
         await EnsureExtendedSchemaAsync(connection, ct);
@@ -377,6 +377,7 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
         await using var tx = await connection.BeginTransactionAsync(ct);
         try
         {
+            await FinancialAuditContext.SetAsync(connection, tx, actorId, ct);
             string materialCode;
             string materialName;
             string uom;
@@ -520,7 +521,7 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
     }
 
     public async Task<JobMaterialConsumption> RecordConsumptionAsync(
-        string jobId, int materialId, decimal quantityIssued, string artisanName, string? notes, CancellationToken ct)
+        int actorId, string jobId, int materialId, decimal quantityIssued, string artisanName, string? notes, CancellationToken ct)
     {
         await using var connection = await database.OpenAsync(ct);
         await EnsureExtendedSchemaAsync(connection, ct);
@@ -528,6 +529,7 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
         await using var tx = await connection.BeginTransactionAsync(ct);
         try
         {
+            await FinancialAuditContext.SetAsync(connection, tx, actorId, ct);
             const string lockSql = "SELECT current_stock, reorder_level, unit_of_measure, material_code, material_name, unit_cost FROM public.raw_materials WHERE material_id = @id FOR UPDATE";
             await using var lockCmd = new NpgsqlCommand(lockSql, connection, tx);
             lockCmd.Parameters.AddWithValue("id", materialId);

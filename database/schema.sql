@@ -161,7 +161,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 -- Users & Roles audit
 -- ============================================================================
 CREATE OR REPLACE FUNCTION public.fn_audit_changes() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql AS $
 DECLARE
     event_action text := TG_OP;
     affected_id integer;
@@ -229,6 +229,21 @@ BEGIN
                 'amount', OLD.amount,
                 'is_settled', OLD.is_settled);
         END IF;
+    WHEN 'raw_material_receipts' THEN
+        affected_id := NEW.receipt_id;
+        event_action := 'RAW_MATERIAL_RECEIVED';
+        after_values := jsonb_build_object(
+            'material_id', NEW.material_id,
+            'supplier_id', NEW.supplier_id,
+            'quantity_received', NEW.quantity_received,
+            'unit_cost', NEW.unit_cost);
+    WHEN 'raw_material_consumptions' THEN
+        affected_id := NEW.consumption_id;
+        event_action := 'RAW_MATERIAL_ISSUED';
+        after_values := jsonb_build_object(
+            'material_id', NEW.material_id,
+            'quantity_issued', NEW.quantity_issued,
+            'unit_cost_at_time', NEW.unit_cost_at_time);
     WHEN 'monthly_payroll_settlements' THEN
         affected_id := NEW.settlement_id;
         event_action := 'PAYROLL_SETTLEMENT_POSTED';
@@ -252,7 +267,7 @@ BEGIN
         event_action, TG_TABLE_NAME, affected_id, before_values, after_values);
     RETURN NULL; -- AFTER row trigger
 END;
-$$;
+$;
 
 CREATE OR REPLACE TRIGGER trg_users_audit_changes
 AFTER INSERT OR UPDATE ON public.users
@@ -786,4 +801,51 @@ FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
 
 CREATE OR REPLACE TRIGGER trg_monthly_payroll_settlements_audit
 AFTER INSERT ON public.monthly_payroll_settlements
+FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE TABLE IF NOT EXISTS public.suppliers (
+    supplier_id SERIAL PRIMARY KEY,
+    supplier_code VARCHAR(20) UNIQUE NOT NULL,
+    company_name VARCHAR(120) NOT NULL,
+    contact_person VARCHAR(100) NOT NULL DEFAULT '',
+    phone VARCHAR(30) NOT NULL DEFAULT '',
+    email VARCHAR(100) NOT NULL DEFAULT '',
+    address VARCHAR(200) NOT NULL DEFAULT '',
+    primary_category VARCHAR(50) NOT NULL DEFAULT 'Timber',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    rating NUMERIC(3,2) NOT NULL DEFAULT 4.50,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS public.raw_material_receipts (
+    receipt_id SERIAL PRIMARY KEY,
+    grn_number VARCHAR(30) UNIQUE NOT NULL,
+    material_id INT NOT NULL REFERENCES public.raw_materials(material_id) ON DELETE RESTRICT,
+    supplier_id INT REFERENCES public.suppliers(supplier_id) ON DELETE SET NULL,
+    quantity_received NUMERIC(12,2) NOT NULL CHECK (quantity_received > 0),
+    unit_cost NUMERIC(12,2) NOT NULL CHECK (unit_cost >= 0),
+    moisture_pct NUMERIC(5,2) NOT NULL DEFAULT 12.00,
+    received_by VARCHAR(100) NOT NULL DEFAULT 'Workshop Foreman',
+    notes TEXT DEFAULT '',
+    received_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS public.raw_material_consumptions (
+    consumption_id SERIAL PRIMARY KEY,
+    job_reference VARCHAR(50) NOT NULL DEFAULT 'JOB-WORKSHOP-GEN',
+    production_job_id INT REFERENCES public.production_jobs(job_id) ON DELETE SET NULL,
+    material_id INT NOT NULL REFERENCES public.raw_materials(material_id) ON DELETE RESTRICT,
+    quantity_issued NUMERIC(12,2) NOT NULL CHECK (quantity_issued > 0),
+    unit_cost_at_time NUMERIC(12,2) NOT NULL DEFAULT 0.00 CHECK (unit_cost_at_time >= 0),
+    artisan_name VARCHAR(100) NOT NULL DEFAULT 'Senior Artisan',
+    notes TEXT DEFAULT '',
+    issued_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE OR REPLACE TRIGGER trg_raw_material_receipts_audit
+AFTER INSERT ON public.raw_material_receipts
+FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE OR REPLACE TRIGGER trg_raw_material_consumptions_audit
+AFTER INSERT ON public.raw_material_consumptions
 FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();

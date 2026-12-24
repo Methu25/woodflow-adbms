@@ -53,6 +53,8 @@ public sealed class AuditLogsRepository(Database database) : IAuditLogsRepositor
             "production_jobs" => ["stage"],
             "showroom_invoices" => ["subtotal_amount", "discount_percent", "discount_amount", "total_amount", "payment_mode", "invoice_status"],
             "pos_till_sessions" => ["opening_float", "expected_cash_amount", "counted_cash_amount", "variance_amount", "safe_deposit_cash", "session_status"],
+            "raw_material_receipts" => ["material_id", "supplier_id", "quantity_received", "unit_cost"],
+            "raw_material_consumptions" => ["material_id", "quantity_issued", "unit_cost_at_time"],
             "worker_advances" => ["employee_id", "amount", "is_settled"],
             "monthly_payroll_settlements" => ["employee_id", "settlement_period", "base_salary_paid", "total_piecework_earned", "advances_deducted", "net_payout"],
             _ => []

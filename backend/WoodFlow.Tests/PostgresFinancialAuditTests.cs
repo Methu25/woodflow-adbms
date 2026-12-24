@@ -112,6 +112,21 @@ public sealed class PostgresFinancialAuditTests
             total_piecework_earned = 0, advances_deducted = 20, net_payout = 80
         }, 1);
 
+        int material = await Insert("raw_materials", "material_id",
+            "(material_code,material_name,unit_of_measure,unit_cost) VALUES ($1,'Audit fixture','METERS',4.25)", label);
+        int supplier = await Insert("suppliers", "supplier_id",
+            "(supplier_code,company_name) VALUES ($1,'Audit supplier')", label[..20]);
+        int receipt = await Insert("raw_material_receipts", "receipt_id",
+            "(grn_number,material_id,supplier_id,quantity_received,unit_cost) VALUES ($1,$2,$3,12.50,4.25)", label, material, supplier);
+        await Event("raw_material_receipts", receipt, "RAW_MATERIAL_RECEIVED", null, new {
+            material_id = material, supplier_id = supplier, quantity_received = 12.50m, unit_cost = 4.25m
+        }, 1);
+        int consumption = await Insert("raw_material_consumptions", "consumption_id",
+            "(material_id,quantity_issued,unit_cost_at_time) VALUES ($1,2.75,4.25)", material);
+        await Event("raw_material_consumptions", consumption, "RAW_MATERIAL_ISSUED", null, new {
+            material_id = material, quantity_issued = 2.75m, unit_cost_at_time = 4.25m
+        }, 1);
+
         await tx.RollbackAsync();
         await using var context = new NpgsqlCommand("SELECT nullif(current_setting('app.current_user_id',true),'') IS NULL", connection);
         Assert.Equal(true, await context.ExecuteScalarAsync());

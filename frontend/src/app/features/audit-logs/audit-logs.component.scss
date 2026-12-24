@@ -1,7 +1,7 @@
 :host { display:block; color:#193348; padding:clamp(1rem,3vw,2.5rem); }
 a { color:#165a93; }
-form,section,.scroll { background:white; border:1px solid #d8e2ea; border-radius:12px; padding:1rem; margin:1rem 0; }
-form,.values { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:1rem; align-items:end; }
+form,.scroll { background:white; border:1px solid #d8e2ea; border-radius:12px; padding:1rem; margin:1rem 0; }
+form { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:1rem; align-items:end; }
 label { display:grid; gap:.35rem; font-weight:600; }
 input,button { font:inherit; border:1px solid #abbcc9; border-radius:6px; padding:.55rem; min-width:0; }
 button { background:#195688; color:white; cursor:pointer; }
@@ -12,5 +12,25 @@ table { border-collapse:collapse; width:100%; }
 caption,th,td { text-align:left; padding:.65rem; }
 th,td { border-bottom:1px solid #dde6ec; }
 caption,h3 { font-weight:700; }
-.values { align-items:start; }
 dd { margin:0 0 .5rem; overflow-wrap:anywhere; }
+
+dialog {
+  box-sizing:border-box; position:fixed; inset:0; margin:auto; padding:0;
+  width:min(36rem,calc(100% - 2rem)); max-height:calc(100dvh - 2rem);
+  border:1px solid #bfd5ed; border-radius:16px; color:#073763; background:white;
+  overflow:auto; overscroll-behavior:contain; box-shadow:0 20px 65px #07376340;
+}
+dialog::backdrop { background:#07376370; }
+.dialog-heading { position:sticky; top:0; display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.85rem 1.25rem; background:white; border-bottom:1px solid #d8e2ea; }
+.dialog-heading h2 { margin:0; font-size:1.2rem; }
+.dialog-heading button { min-width:2.5rem; min-height:2.5rem; font-size:1.3rem; line-height:1; }
+.dialog-heading button:focus-visible { outline:3px solid #1685c5; outline-offset:2px; }
+.dialog-content { padding:1rem 1.25rem; }
+.metadata { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.7rem 1rem; margin:0 0 1rem; }
+.metadata dt { font-size:.85rem; color:#52616c; }
+.metadata dd { margin:.2rem 0 0; }
+.changes { table-layout:fixed; overflow-wrap:anywhere; }
+.changes caption { padding-left:0; }
+.changes th,.changes td { padding:.5rem .35rem; vertical-align:top; }
+.changes thead { background:#edf5fb; }
+@media(max-width:420px) { .dialog-content { padding:.85rem; } .metadata { grid-template-columns:1fr; } }

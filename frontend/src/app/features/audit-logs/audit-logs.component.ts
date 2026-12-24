@@ -1,5 +1,5 @@
-import { KeyValuePipe } from '@angular/common';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { ChangeDetectorRef, Component, computed, DestroyRef, ElementRef, inject, signal, ViewChild } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -7,7 +7,7 @@ import { Subscription } from 'rxjs';
 import { AuditEvent, AuditLogsService } from './audit-logs.service';
 
 @Component({
-  standalone: true, imports: [KeyValuePipe, ReactiveFormsModule, RouterLink],
+  standalone: true, imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './audit-logs.component.html', styleUrl: './audit-logs.component.scss'
 })
 export class AuditLogsComponent {
@@ -20,6 +20,17 @@ export class AuditLogsComponent {
   private request?: Subscription;
   readonly rows = signal<AuditEvent[]>([]);
   readonly selected = signal<AuditEvent | null>(null);
+  @ViewChild('details', { static: true }) private details!: ElementRef<HTMLDialogElement>;
+  private readonly document = inject(DOCUMENT);
+  private readonly changes = inject(ChangeDetectorRef);
+  private opener?: HTMLButtonElement;
+  private previousOverflow = '';
+  private previousGutter = '';
+  private scrollTop = 0;
+  readonly fields = computed(() => {
+    const row = this.selected();
+    return [...new Set([...Object.keys(row?.before ?? {}), ...Object.keys(row?.after ?? {})])];
+  });
   readonly loading = signal(false);
   readonly error = signal('');
   readonly hasNext = signal(false);
@@ -39,7 +50,48 @@ export class AuditLogsComponent {
     return row.actorName ? row.actorName + ' (#' + row.actorId + ')' : 'User #' + row.actorId;
   }
 
-  constructor() { this.load(1); }
+  constructor() {
+    this.destroyRef.onDestroy(() => this.releaseDialog());
+    this.load(1);
+  }
+
+  view(row: AuditEvent, opener: HTMLButtonElement) {
+    this.selected.set(row);
+    this.opener = opener;
+    const root = this.document.documentElement;
+    this.scrollTop = root.scrollTop;
+    this.previousOverflow = root.style.overflow;
+    this.previousGutter = root.style.scrollbarGutter;
+    root.style.scrollbarGutter = 'stable';
+    root.style.overflow = 'hidden';
+    this.changes.detectChanges();
+    this.details.nativeElement.showModal();
+    root.scrollTop = this.scrollTop;
+  }
+
+  releaseDialog() {
+    if (!this.opener) return;
+    const root = this.document.documentElement;
+    root.style.overflow = this.previousOverflow;
+    root.style.scrollbarGutter = this.previousGutter;
+    this.opener.focus({ preventScroll: true });
+    root.scrollTop = this.scrollTop;
+    this.opener = undefined;
+    this.selected.set(null);
+  }
+
+  backdropClick(event: MouseEvent) {
+    const dialog = this.details.nativeElement;
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  }
+
+  fieldLabel(key: string) {
+    const words = key.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
   apply() {
     this.applied = this.filters.getRawValue();
     if (this.applied.unattributed) this.applied.actor = '';
@@ -47,7 +99,7 @@ export class AuditLogsComponent {
   }
   load(page: number) {
     this.request?.unsubscribe();
-    this.selected.set(null);
+    if (this.details?.nativeElement.open) this.details.nativeElement.close();
     this.error.set('');
     this.rows.set([]);
     this.hasNext.set(false);

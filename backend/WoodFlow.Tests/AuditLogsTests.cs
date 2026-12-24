@@ -24,6 +24,25 @@ public sealed class AuditLogsTests
     }
 
     [Theory]
+    [InlineData("POS_INVOICE_VOIDED")]
+    [InlineData("POS_INVOICE_REFUNDED")]
+    public void ReversalDetailsExposeOnlyApprovedScalarFields(string action)
+    {
+        const string before = """{"status":"PAID","totalAmount":125}""";
+        const string after = """{"status":"REFUNDED","refundAmount":25,"restoredUnits":1,"reason":"private","extra":42}""";
+        var oldValues = AuditLogsRepository.ApprovedValues("showroom_invoices", before, action)!;
+        Assert.Equal(2, oldValues.Count);
+        Assert.Equal("PAID", oldValues["status"]);
+        Assert.Equal("125", oldValues["totalAmount"]);
+        var newValues = AuditLogsRepository.ApprovedValues("showroom_invoices", after, action)!;
+        Assert.Equal(3, newValues.Count);
+        Assert.Equal("REFUNDED", newValues["status"]);
+        Assert.Equal("25", newValues["refundAmount"]);
+        Assert.Equal("1", newValues["restoredUnits"]);
+        Assert.Empty(AuditLogsRepository.ApprovedValues("showroom_invoices", after, "POS_INVOICE_CREATED")!);
+    }
+
+    [Theory]
     [InlineData("OWNER", "?page=2&pageSize=5&entity=users&actor=Sam&action=UPDATE&from=2026-01-01&to=2026-01-02", 200)]
     [InlineData("ASSISTANT", "", 403)]
     [InlineData("OWNER", "?pageSize=51", 400)]

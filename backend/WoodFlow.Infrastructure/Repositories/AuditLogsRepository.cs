@@ -36,16 +36,17 @@ public sealed class AuditLogsRepository(Database database) : IAuditLogsRepositor
         {
             if (events.Count == query.PageSize) return new(events, true);
             var entity = reader.GetString(5);
+            var action = reader.GetString(4);
             events.Add(new(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetDateTime(1),
                 reader.IsDBNull(2) ? null : reader.GetInt32(2), reader.IsDBNull(3) ? null : reader.GetString(3),
-                reader.GetString(4), entity, reader.IsDBNull(6) ? null : reader.GetString(6),
-                ApprovedValues(entity, reader.IsDBNull(7) ? null : reader.GetString(7)),
-                ApprovedValues(entity, reader.IsDBNull(8) ? null : reader.GetString(8))));
+                action, entity, reader.IsDBNull(6) ? null : reader.GetString(6),
+                ApprovedValues(entity, reader.IsDBNull(7) ? null : reader.GetString(7), action),
+                ApprovedValues(entity, reader.IsDBNull(8) ? null : reader.GetString(8), action)));
         }
         return new(events, false);
     }
 
-    public static Dictionary<string,string>? ApprovedValues(string entity, string? json)
+    public static Dictionary<string,string>? ApprovedValues(string entity, string? json, string? action = null)
     {
         if (json is null) return null;
         string[] fields = entity switch {
@@ -53,6 +54,8 @@ public sealed class AuditLogsRepository(Database database) : IAuditLogsRepositor
             "finished_furniture" => ["retail_price"],
             "users" => ["username", "role", "account_status", "is_active"],
             "production_jobs" => ["stage"],
+            "showroom_invoices" when action is "POS_INVOICE_VOIDED" or "POS_INVOICE_REFUNDED" =>
+                ["status", "totalAmount", "refundAmount", "restoredUnits", "subtotal_amount", "discount_percent", "discount_amount", "total_amount", "payment_mode", "invoice_status"],
             "showroom_invoices" => ["subtotal_amount", "discount_percent", "discount_amount", "total_amount", "payment_mode", "invoice_status"],
             "pos_till_sessions" => ["opening_float", "expected_cash_amount", "counted_cash_amount", "variance_amount", "safe_deposit_cash", "session_status"],
             "raw_material_receipts" => ["material_id", "supplier_id", "quantity_received", "unit_cost"],

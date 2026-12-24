@@ -1,0 +1,129 @@
+using System.Reflection;
+using System.Text.Json;
+using Npgsql;
+using WoodFlow.Infrastructure.Repositories;
+using Xunit;
+
+namespace WoodFlow.Tests;
+
+public sealed class AuditPostgresFactAttribute : FactAttribute
+{
+    public AuditPostgresFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("WOODFLOW_RUN_AUDIT_TEST") != "1")
+            Skip = "Requires the dedicated local audit database and explicit opt-in.";
+    }
+}
+
+public sealed class PostgresFinancialAuditTests
+{
+    [AuditPostgresFact, Trait("Category", "PostgreSQL")]
+    public async Task AuditEventsUseTransactionActorAndRollBackWithBusinessRows()
+    {
+        const string database = "woodflow_audit_automated_test";
+        const string role = "woodflow_audit_tester";
+        var settings = new NpgsqlConnectionStringBuilder {
+            Host = "localhost", Database = database, Username = role, Pooling = false,
+            Enlist = false, ApplicationName = "WoodFlow audit verification"
+        };
+        await using var connection = new NpgsqlConnection(settings.ConnectionString);
+        await connection.OpenAsync();
+        await using var tx = await connection.BeginTransactionAsync();
+        async Task<T> Scalar<T>(string sql, params object[] values)
+        {
+            await using var command = new NpgsqlCommand(sql, connection, tx);
+            foreach (var value in values) command.Parameters.Add(new NpgsqlParameter { Value = value });
+            return (T)(await command.ExecuteScalarAsync() ?? throw new InvalidOperationException("Expected a row."));
+        }
+
+        Assert.True(await Scalar<bool>("SELECT current_database() = $1 AND current_user = $2", database, role),
+            "The connected database and role must match the dedicated audit test configuration.");
+        await Scalar<string>("SELECT set_config('search_path','pg_catalog, public',true)");
+        int actor = await Scalar<int>("SELECT user_id FROM users WHERE username='kasun_cashier' AND user_id <> 1 AND is_active");
+        // Bind the actual internal helper without widening its production visibility.
+        var setter = typeof(PosCounterRepository).Assembly
+            .GetType("WoodFlow.Infrastructure.Repositories.FinancialAuditContext", true)!
+            .GetMethod("SetAsync", BindingFlags.NonPublic | BindingFlags.Static)!
+            .CreateDelegate<Func<NpgsqlConnection, NpgsqlTransaction, int, CancellationToken, Task>>();
+        await setter(connection, tx, actor, default);
+
+        var rows = new List<(string Table, string Key, int Id)>();
+        async Task<int> Insert(string table, string key, string fields, params object[] values)
+        {
+            int id = await Scalar<int>($"INSERT INTO {table} {fields} RETURNING {key}", values);
+            rows.Add((table, key, id));
+            return id;
+        }
+        async Task Event(string table, int id, string action, object? before, object after, int total)
+        {
+            var count = await Scalar<long>("SELECT count(*) FROM audit_logs WHERE entity_name=$1 AND entity_id=$2", table, id);
+            Assert.True(count == total, $"{table}/{id} expected {total} audit rows after {action}, found {count}.");
+            var matches = await Scalar<long>("""
+                SELECT count(*) FROM audit_logs WHERE entity_name=$1 AND entity_id=$2 AND action=$3 AND user_id=$4
+                  AND old_values IS NOT DISTINCT FROM NULLIF($5::jsonb,'null'::jsonb) AND new_values=$6::jsonb
+                """, table, id, action, actor, JsonSerializer.Serialize(before), JsonSerializer.Serialize(after));
+            Assert.True(matches == 1, $"{action} on {table}/{id} has incorrect actor or snapshots.");
+        }
+
+        string label = "audit_" + Guid.NewGuid().ToString("N")[..20];
+        var active = new { username = label, role = "ASSISTANT", account_status = "ACTIVE", is_active = true };
+        int user = await Insert("users", "user_id",
+            "(username,password_hash,full_name,role) VALUES ($1,'unusable','Audit fixture','ASSISTANT')", label);
+        await Event("users", user, "INSERT", null, active, 1);
+        var suspended = active with { account_status = "SUSPENDED", is_active = false };
+        await Scalar<int>("UPDATE users SET account_status='SUSPENDED' WHERE user_id=$1 RETURNING user_id", user);
+        await Event("users", user, "UPDATE", active, suspended, 2);
+        await Scalar<int>("UPDATE users SET full_name='Changed unaudited field' WHERE user_id=$1 RETURNING user_id", user);
+        await Event("users", user, "UPDATE", active, suspended, 2);
+
+        int invoice = await Insert("showroom_invoices", "invoice_id",
+            "(invoice_number,subtotal_amount,discount_percent,discount_amount,total_amount,payment_mode,billed_by) VALUES ($1,100,5,5,95,'CARD',$2)", label, actor);
+        await Event("showroom_invoices", invoice, "POS_INVOICE_CREATED", null, new {
+            subtotal_amount = 100, discount_percent = 5, discount_amount = 5, total_amount = 95,
+            payment_mode = "CARD", invoice_status = "PAID"
+        }, 1);
+
+        int till = await Insert("pos_till_sessions", "session_id",
+            "(session_date,opening_float,expected_cash_amount,counted_cash_amount) VALUES ('2099-12-31',100,100,100)");
+        var opened = new { opening_float = 100, expected_cash_amount = 100, counted_cash_amount = 100,
+            variance_amount = 0, safe_deposit_cash = 0, session_status = "OPEN" };
+        var corrected = opened with { counted_cash_amount = 110, variance_amount = 10 };
+        await Scalar<int>("UPDATE pos_till_sessions SET counted_cash_amount=110,variance_amount=10 WHERE session_id=$1 RETURNING session_id", till);
+        await Event("pos_till_sessions", till, "TILL_COUNT_CORRECTED", opened, corrected, 1);
+        await Scalar<int>("UPDATE pos_till_sessions SET session_status='CLOSED',safe_deposit_cash=10 WHERE session_id=$1 RETURNING session_id", till);
+        await Event("pos_till_sessions", till, "TILL_CLOSED", corrected, corrected with { session_status = "CLOSED", safe_deposit_cash = 10 }, 2);
+
+        int employee = await Insert("employees", "employee_id",
+            "(full_name,nic_number,phone_number,employment_type,base_monthly_salary) VALUES ('Audit fixture',$1,'0000000000','MONTHLY_SALARIED',100)", label[..15]);
+        int advance = await Insert("worker_advances", "advance_id",
+            "(employee_id,amount,issued_by) VALUES ($1,20,$2)", employee, actor);
+        var issued = new { employee_id = employee, amount = 20, is_settled = false };
+        await Event("worker_advances", advance, "ADVANCE_ISSUED", null, issued, 1);
+        await Scalar<int>("UPDATE worker_advances SET is_settled=true WHERE advance_id=$1 RETURNING advance_id", advance);
+        var settled = issued with { is_settled = true };
+        await Event("worker_advances", advance, "ADVANCE_SETTLED", issued, settled, 2);
+        await Scalar<int>("UPDATE worker_advances SET is_settled=true WHERE advance_id=$1 RETURNING advance_id", advance);
+        await Event("worker_advances", advance, "ADVANCE_SETTLED", issued, settled, 2);
+
+        int payroll = await Insert("monthly_payroll_settlements", "settlement_id",
+            "(employee_id,settlement_period,base_salary_paid,total_piecework_earned,advances_deducted,net_payout) VALUES ($1,'2099-12',100,0,20,80)", employee);
+        await Event("monthly_payroll_settlements", payroll, "PAYROLL_SETTLEMENT_POSTED", null, new {
+            employee_id = employee, settlement_period = "2099-12", base_salary_paid = 100,
+            total_piecework_earned = 0, advances_deducted = 20, net_payout = 80
+        }, 1);
+
+        await tx.RollbackAsync();
+        await using var context = new NpgsqlCommand("SELECT nullif(current_setting('app.current_user_id',true),'') IS NULL", connection);
+        Assert.Equal(true, await context.ExecuteScalarAsync());
+        foreach (var (table, key, id) in rows)
+        {
+            await using var check = new NpgsqlCommand($"""
+                SELECT NOT EXISTS (SELECT FROM public.{table} WHERE {key}=$1)
+                   AND NOT EXISTS (SELECT FROM public.audit_logs WHERE entity_name=$2 AND entity_id=$1)
+                """, connection);
+            check.Parameters.Add(new NpgsqlParameter { Value = id });
+            check.Parameters.Add(new NpgsqlParameter { Value = table });
+            Assert.True((bool)(await check.ExecuteScalarAsync())!, $"Rollback left a fixture or audit entry for {table}/{id}.");
+        }
+    }
+}

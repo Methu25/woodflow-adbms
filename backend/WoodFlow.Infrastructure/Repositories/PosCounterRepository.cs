@@ -351,7 +351,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
 
         try
         {
-            int? validActorId = await ResolveExistingUserIdAsync(conn, tx, actorId, ct);
+            await FinancialAuditContext.SetAsync(conn, tx, actorId, ct);
 
             await using var seqCmd = new NpgsqlCommand("SELECT COALESCE(MAX(invoice_id), 890) + 1 FROM public.showroom_invoices;", conn, tx);
             var nextSeq = Convert.ToInt32(await seqCmd.ExecuteScalarAsync(ct));
@@ -389,7 +389,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
                 invCmd.Parameters.AddWithValue("status", checkout.InvoiceStatus);
                 invCmd.Parameters.AddWithValue("isDeposit", checkout.IsCustomOrderDeposit);
                 invCmd.Parameters.AddWithValue("till", checkout.TillNumber);
-                invCmd.Parameters.AddWithValue("billedBy", (object?)validActorId ?? DBNull.Value);
+                invCmd.Parameters.AddWithValue("billedBy", actorId);
                 invCmd.Parameters.AddWithValue("billedByName", actorName);
                 invoiceId = Convert.ToInt32(await invCmd.ExecuteScalarAsync(ct));
             }
@@ -441,7 +441,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
                 ledgerCmd.Parameters.AddWithValue("cashRecv", checkout.CashReceived);
                 ledgerCmd.Parameters.AddWithValue("changeDue", checkout.ChangeDue);
                 ledgerCmd.Parameters.AddWithValue("refCode", (object?)(checkout.PaymentReference ?? invoiceNumber) ?? DBNull.Value);
-                ledgerCmd.Parameters.AddWithValue("recordedBy", (object?)validActorId ?? DBNull.Value);
+                ledgerCmd.Parameters.AddWithValue("recordedBy", actorId);
                 ledgerCmd.Parameters.AddWithValue("recordedByName", actorName);
                 await ledgerCmd.ExecuteNonQueryAsync(ct);
             }
@@ -676,7 +676,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
 
         try
         {
-            int? validActorId = await ResolveExistingUserIdAsync(conn, tx, actorId, ct);
+            await FinancialAuditContext.SetAsync(conn, tx, actorId, ct);
 
             foreach (var line in targetLines)
             {
@@ -707,7 +707,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
                     movCmd.Parameters.AddWithValue("before", stockBefore);
                     movCmd.Parameters.AddWithValue("after", stockAfter);
                     movCmd.Parameters.AddWithValue("refId", $"VOID-{existing.InvoiceNumber}");
-                    movCmd.Parameters.AddWithValue("actor", (object?)validActorId ?? DBNull.Value);
+                    movCmd.Parameters.AddWithValue("actor", actorId);
                     await movCmd.ExecuteNonQueryAsync(ct);
                 }
 
@@ -737,7 +737,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             {
                 updInv.Parameters.AddWithValue("status", newStatus);
                 updInv.Parameters.AddWithValue("reason", reason);
-                updInv.Parameters.AddWithValue("actor", (object?)validActorId ?? DBNull.Value);
+                updInv.Parameters.AddWithValue("actor", actorId);
                 updInv.Parameters.AddWithValue("id", invoiceId);
                 await updInv.ExecuteNonQueryAsync(ct);
             }
@@ -757,7 +757,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
                 ledgerCmd.Parameters.AddWithValue("mode", existing.PaymentMode);
                 ledgerCmd.Parameters.AddWithValue("amount", -refundAmount);
                 ledgerCmd.Parameters.AddWithValue("refCode", $"VOID-{existing.InvoiceNumber}");
-                ledgerCmd.Parameters.AddWithValue("actor", (object?)validActorId ?? DBNull.Value);
+                ledgerCmd.Parameters.AddWithValue("actor", actorId);
                 ledgerCmd.Parameters.AddWithValue("actorName", actorName);
                 await ledgerCmd.ExecuteNonQueryAsync(ct);
             }
@@ -770,7 +770,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
                 VALUES (@actor, @action, 'showroom_invoices', @id, @old::jsonb, @new::jsonb);
                 """, conn, tx))
             {
-                auditCmd.Parameters.AddWithValue("actor", (object?)validActorId ?? DBNull.Value);
+                auditCmd.Parameters.AddWithValue("actor", actorId);
                 auditCmd.Parameters.AddWithValue("action", isFullVoid ? "POS_INVOICE_VOIDED" : "POS_INVOICE_REFUNDED");
                 auditCmd.Parameters.AddWithValue("id", invoiceId);
                 auditCmd.Parameters.AddWithValue("old", oldJson);
@@ -795,7 +795,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
         return await ReadOrCreateTillSessionAsync(conn, date, ct);
     }
 
-    public async Task<PosTillSessionRecord> SaveTillCountAsync(DateOnly date, TillDenominationRequest request, CancellationToken ct)
+    public async Task<PosTillSessionRecord> SaveTillCountAsync(int actorId, DateOnly date, TillDenominationRequest request, CancellationToken ct)
     {
         await using var conn = await database.OpenAsync(ct);
         await EnsureExtendedSchemaAsync(conn, ct);
@@ -820,7 +820,9 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             WHERE session_date = @date;
             """;
 
-        await using (var cmd = new NpgsqlCommand(sql, conn))
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        await FinancialAuditContext.SetAsync(conn, tx, actorId, ct);
+        await using (var cmd = new NpgsqlCommand(sql, conn, tx))
         {
             cmd.Parameters.AddWithValue("n5000", request.Notes5000Count);
             cmd.Parameters.AddWithValue("n1000", request.Notes1000Count);
@@ -835,6 +837,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             cmd.Parameters.AddWithValue("date", date.ToDateTime(TimeOnly.MinValue));
             await cmd.ExecuteNonQueryAsync(ct);
         }
+        await tx.CommitAsync(ct);
 
         return await ReadOrCreateTillSessionAsync(conn, date, ct);
     }
@@ -880,7 +883,9 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             WHERE session_date = @date;
             """;
 
-        await using (var cmd = new NpgsqlCommand(sql, conn))
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        await FinancialAuditContext.SetAsync(conn, tx, actorId, ct);
+        await using (var cmd = new NpgsqlCommand(sql, conn, tx))
         {
             cmd.Parameters.AddWithValue("n5000", request.Notes5000Count);
             cmd.Parameters.AddWithValue("n1000", request.Notes1000Count);
@@ -898,6 +903,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             cmd.Parameters.AddWithValue("date", date.ToDateTime(TimeOnly.MinValue));
             await cmd.ExecuteNonQueryAsync(ct);
         }
+        await tx.CommitAsync(ct);
 
         return new(await ReadOrCreateTillSessionAsync(conn, date, ct));
     }
@@ -1034,11 +1040,4 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
         return map;
     }
 
-    private static async Task<int?> ResolveExistingUserIdAsync(NpgsqlConnection conn, NpgsqlTransaction tx, int actorId, CancellationToken ct)
-    {
-        await using var cmd = new NpgsqlCommand("SELECT user_id FROM public.users WHERE user_id = @id;", conn, tx);
-        cmd.Parameters.AddWithValue("id", actorId);
-        var res = await cmd.ExecuteScalarAsync(ct);
-        return res is int id ? id : null;
-    }
 }

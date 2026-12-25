@@ -57,10 +57,10 @@ public record CompleteFrameworkRequest(
 );
 
 public record JobStageHistoryDto(
-    int AuditId,
+    long AuditId,
     string Action,
     string EntityName,
-    int? EntityId,
+    long? EntityId,
     string? OldValues,
     string? NewValues,
     DateTime Timestamp

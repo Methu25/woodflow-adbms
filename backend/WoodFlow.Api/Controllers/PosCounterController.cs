@@ -66,13 +66,13 @@ public sealed class PosCounterController(CounterReceiptService service) : Contro
     [HttpPost("invoices")]
     [RequestSizeLimit(32768)]
     public async Task<IActionResult> CreateInvoice(CreatePosInvoiceRequest request, CancellationToken ct) =>
-        MapResult(await service.CreateInvoiceAsync(ActorId, ActorName, IsOwner, request, ct), created: true);
+        ActorId is not int actor ? Forbid() : MapResult(await service.CreateInvoiceAsync(actor, ActorName, IsOwner, request, ct), created: true);
 
     [Authorize(Policy = AuthorizationPolicies.OwnerOnly)]
     [HttpPost("invoices/{id:int:min(1)}/void")]
     [RequestSizeLimit(8192)]
     public async Task<IActionResult> VoidOrRefundInvoice(int id, VoidRefundInvoiceRequest request, CancellationToken ct) =>
-        MapResult(await service.VoidOrRefundInvoiceAsync(ActorId, ActorName, IsOwner, id, request, ct));
+        ActorId is not int actor ? Forbid() : MapResult(await service.VoidOrRefundInvoiceAsync(actor, ActorName, IsOwner, id, request, ct));
 
     [Authorize(Policy = "sales.view")]
     [HttpGet("till/current")]
@@ -83,16 +83,16 @@ public sealed class PosCounterController(CounterReceiptService service) : Contro
     [HttpPut("till/count")]
     [RequestSizeLimit(4096)]
     public async Task<IActionResult> UpdateTillCount(TillDenominationRequest request, CancellationToken ct, DateOnly? date = null) =>
-        MapResult(await service.UpdateTillCountAsync(date, request, ct));
+        ActorId is not int actor ? Forbid() : MapResult(await service.UpdateTillCountAsync(actor, date, request, ct));
 
     [Authorize(Policy = "sales.create")]
     [HttpPost("till/close")]
     [RequestSizeLimit(8192)]
     public async Task<IActionResult> CloseTillDay(CloseTillDayRequest request, CancellationToken ct, DateOnly? date = null) =>
-        MapResult(await service.CloseTillDayAsync(ActorId, ActorName, date, request, ct));
+        ActorId is not int actor ? Forbid() : MapResult(await service.CloseTillDayAsync(actor, ActorName, date, request, ct));
 
-    private int ActorId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 1;
-    private string ActorName => User.FindFirstValue(ClaimTypes.Name) ?? "Yohan Methusael E J";
+    private int? ActorId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id > 0 ? id : null;
+    private string ActorName => User.FindFirstValue(ClaimTypes.Name) ?? string.Empty;
     private bool IsOwner => User.IsInRole(Roles.Owner);
 
     private IActionResult MapResult<T>(PosWriteResult<T> result, bool created = false) => result.Error switch

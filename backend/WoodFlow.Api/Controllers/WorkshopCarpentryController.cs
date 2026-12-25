@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -18,6 +19,9 @@ public class WorkshopCarpentryController : ControllerBase
     {
         _carpentryService = carpentryService;
     }
+
+    private int? ActorId => User.Identity?.IsAuthenticated == true &&
+        int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id > 0 ? id : null;
 
     [HttpGet("jobs")]
     public async Task<ActionResult<IReadOnlyList<ProductionJobSummaryDto>>> GetJobs(
@@ -40,19 +44,24 @@ public class WorkshopCarpentryController : ControllerBase
     [HttpPost("jobs")]
     public async Task<ActionResult<ProductionJobSummaryDto>> CreateJob([FromBody] CreateJobTicketRequest request)
     {
+        if (ActorId is not int actorId)
+            return Forbid();
+
         if (string.IsNullOrWhiteSpace(request.FurnitureType) || string.IsNullOrWhiteSpace(request.TimberType))
         {
             return BadRequest(new { message = "Furniture type and timber type are required." });
         }
 
-        var created = await _carpentryService.CreateJobTicketAsync(request);
+        var created = await _carpentryService.CreateJobTicketAsync(actorId, request);
         return CreatedAtAction(nameof(GetJobById), new { id = created.JobId }, created);
     }
 
     [HttpPut("jobs/{id:int}/design-signoff")]
     public async Task<ActionResult<ProductionJobSummaryDto>> ApproveDesign(int id, [FromBody] ApproveDesignRequest request)
     {
-        var updated = await _carpentryService.ApproveDesignAsync(id, request);
+        if (ActorId is not int actorId) return Forbid();
+
+        var updated = await _carpentryService.ApproveDesignAsync(actorId, id, request);
         return Ok(updated);
     }
 
@@ -74,9 +83,11 @@ public class WorkshopCarpentryController : ControllerBase
     [HttpPut("jobs/{id:int}/framework-complete")]
     public async Task<ActionResult<ProductionJobSummaryDto>> CompleteFramework(int id, [FromBody] CompleteFrameworkRequest request)
     {
+        if (ActorId is not int actorId) return Forbid();
+
         try
         {
-            var updated = await _carpentryService.CompleteFrameworkAsync(id, request);
+            var updated = await _carpentryService.CompleteFrameworkAsync(actorId, id, request);
             return Ok(updated);
         }
         catch (Exception ex)

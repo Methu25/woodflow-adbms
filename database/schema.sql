@@ -147,11 +147,150 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     user_id INT REFERENCES users(user_id) ON DELETE SET NULL,
     action VARCHAR(50) NOT NULL,
     entity_name VARCHAR(50) NOT NULL,
-    entity_id INT NOT NULL,
+    entity_id BIGINT,
+    CONSTRAINT audit_logs_anonymous_login_target CHECK (
+        entity_id IS NOT NULL OR
+        (action = 'LOGIN_FAILED' AND entity_name = 'authentication' AND user_id IS NULL)
+    ),
     old_values JSONB,
     new_values JSONB,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+-- ============================================================================
+-- Users & Roles audit
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.fn_audit_changes() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    event_action text := TG_OP;
+    affected_id bigint;
+    before_values jsonb;
+    after_values jsonb;
+BEGIN
+    IF TG_TABLE_SCHEMA <> 'public' THEN
+        RAISE EXCEPTION 'Unsupported audit table: %.%', TG_TABLE_SCHEMA, TG_TABLE_NAME;
+    END IF;
+
+    CASE TG_TABLE_NAME
+    WHEN 'showroom_stock_movements' THEN
+        affected_id := NEW.movement_id;
+        event_action := 'SHOWROOM_MANUAL_STOCK_MOVEMENT';
+        after_values := jsonb_build_object(
+            'product_id', NEW.product_id, 'movement_type', NEW.movement_type,
+            'quantity_changed', NEW.quantity_changed,
+            'stock_before', NEW.stock_before, 'stock_after', NEW.stock_after);
+    WHEN 'finished_furniture' THEN
+        affected_id := NEW.product_id;
+        event_action := 'SHOWROOM_RETAIL_PRICE_CHANGED';
+        before_values := jsonb_build_object('retail_price', OLD.retail_price);
+        after_values := jsonb_build_object('retail_price', NEW.retail_price);
+    WHEN 'production_jobs' THEN
+        IF current_setting('app.audit_production_source', true) IS DISTINCT FROM 'WORKSHOP_TICKET' THEN
+            RETURN NULL;
+        END IF;
+        affected_id := NEW.job_id;
+        event_action := 'PRODUCTION_JOB_CREATED';
+        after_values := jsonb_build_object('stage', NEW.current_stage);
+    WHEN 'users' THEN
+        IF TG_OP IN ('UPDATE', 'DELETE') THEN
+            affected_id := OLD.user_id;
+            before_values := jsonb_build_object('username', OLD.username, 'role', OLD.role,
+                'account_status', OLD.account_status, 'is_active', OLD.is_active);
+        END IF;
+        IF TG_OP IN ('INSERT', 'UPDATE') THEN
+            affected_id := NEW.user_id;
+            after_values := jsonb_build_object('username', NEW.username, 'role', NEW.role,
+                'account_status', NEW.account_status, 'is_active', NEW.is_active);
+        END IF;
+    WHEN 'showroom_invoices' THEN
+        affected_id := NEW.invoice_id;
+        event_action := 'POS_INVOICE_CREATED';
+        after_values := jsonb_build_object(
+            'subtotal_amount', NEW.subtotal_amount,
+            'discount_percent', NEW.discount_percent,
+            'discount_amount', NEW.discount_amount,
+            'total_amount', NEW.total_amount,
+            'payment_mode', NEW.payment_mode,
+            'invoice_status', NEW.invoice_status);
+    WHEN 'pos_till_sessions' THEN
+        affected_id := NEW.session_id;
+        event_action := 'TILL_COUNT_CORRECTED';
+        after_values := jsonb_build_object(
+            'opening_float', NEW.opening_float,
+            'expected_cash_amount', NEW.expected_cash_amount,
+            'counted_cash_amount', NEW.counted_cash_amount,
+            'variance_amount', NEW.variance_amount,
+            'safe_deposit_cash', NEW.safe_deposit_cash,
+            'session_status', NEW.session_status);
+        before_values := jsonb_build_object(
+            'opening_float', OLD.opening_float,
+            'expected_cash_amount', OLD.expected_cash_amount,
+            'counted_cash_amount', OLD.counted_cash_amount,
+            'variance_amount', OLD.variance_amount,
+            'safe_deposit_cash', OLD.safe_deposit_cash,
+            'session_status', OLD.session_status);
+        IF OLD.session_status IS DISTINCT FROM NEW.session_status AND NEW.session_status = 'CLOSED' THEN
+            event_action := 'TILL_CLOSED';
+        END IF;
+    WHEN 'worker_advances' THEN
+        affected_id := NEW.advance_id;
+        event_action := 'ADVANCE_ISSUED';
+        after_values := jsonb_build_object(
+            'employee_id', NEW.employee_id,
+            'amount', NEW.amount,
+            'is_settled', NEW.is_settled);
+        IF TG_OP = 'UPDATE' THEN
+            IF OLD.is_settled IS TRUE OR NEW.is_settled IS NOT TRUE THEN RETURN NULL; END IF;
+            event_action := 'ADVANCE_SETTLED';
+            before_values := jsonb_build_object(
+                'employee_id', OLD.employee_id,
+                'amount', OLD.amount,
+                'is_settled', OLD.is_settled);
+        END IF;
+    WHEN 'raw_material_receipts' THEN
+        affected_id := NEW.receipt_id;
+        event_action := 'RAW_MATERIAL_RECEIVED';
+        after_values := jsonb_build_object(
+            'material_id', NEW.material_id,
+            'supplier_id', NEW.supplier_id,
+            'quantity_received', NEW.quantity_received,
+            'unit_cost', NEW.unit_cost);
+    WHEN 'raw_material_consumptions' THEN
+        affected_id := NEW.consumption_id;
+        event_action := 'RAW_MATERIAL_ISSUED';
+        after_values := jsonb_build_object(
+            'material_id', NEW.material_id,
+            'quantity_issued', NEW.quantity_issued,
+            'unit_cost_at_time', NEW.unit_cost_at_time);
+    WHEN 'monthly_payroll_settlements' THEN
+        affected_id := NEW.settlement_id;
+        event_action := 'PAYROLL_SETTLEMENT_POSTED';
+        after_values := jsonb_build_object(
+            'employee_id', NEW.employee_id,
+            'settlement_period', NEW.settlement_period,
+            'base_salary_paid', NEW.base_salary_paid,
+            'total_piecework_earned', NEW.total_piecework_earned,
+            'advances_deducted', NEW.advances_deducted,
+            'net_payout', NEW.net_payout);
+    ELSE
+        RAISE EXCEPTION 'Unsupported audit table: %', TG_TABLE_NAME;
+    END CASE;
+    IF TG_OP = 'UPDATE' AND before_values = after_values THEN
+        RETURN NULL;
+    END IF;
+
+    -- NULL means no authenticated actor was supplied (including initial setup).
+    INSERT INTO public.audit_logs (user_id, action, entity_name, entity_id, old_values, new_values)
+    VALUES (NULLIF(current_setting('app.current_user_id', true), '')::integer,
+        event_action, TG_TABLE_NAME, affected_id, before_values, after_values);
+    RETURN NULL; -- AFTER row trigger
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER trg_users_audit_changes
+AFTER INSERT OR UPDATE ON public.users
+FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
 
 -- ============================================================================
 -- 2. CUSTOMERS (SHARED ACROSS SALES & WORKSHOP)
@@ -265,6 +404,10 @@ CREATE TABLE IF NOT EXISTS production_jobs (
             'QUALITY_INSPECTION',        -- Stage 5
             'DELIVERY'                   -- Stage 6
         )),
+    customer_name VARCHAR(100) DEFAULT 'Walk-in Workshop Customer',
+    priority VARCHAR(20) DEFAULT 'NORMAL',
+    dimensions_spec VARCHAR(100) DEFAULT 'Standard Dimensions',
+    design_notes TEXT,
     target_delivery_date DATE,
     is_completed BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -278,6 +421,11 @@ CREATE TABLE IF NOT EXISTS framework_logs (
     design_approved_date TIMESTAMP WITH TIME ZONE,
     timber_cut_date TIMESTAMP WITH TIME ZONE,
     framework_completed_date TIMESTAMP WITH TIME ZONE,
+    timber_requirements_notes TEXT,
+    estimated_board_feet DECIMAL(10,2) DEFAULT 0.00,
+    cutting_checklist_completed BOOLEAN DEFAULT FALSE,
+    jointing_checklist_completed BOOLEAN DEFAULT FALSE,
+    assembly_checklist_completed BOOLEAN DEFAULT FALSE,
     lead_carpenter_id INT -- References employees table
 );
 
@@ -527,13 +675,15 @@ FOR EACH ROW
 EXECUTE FUNCTION fn_trg_deduct_showroom_stock();
 
 -- D. Trigger: Log Workshop Stage Transitions into Audit Logs (Member 3 & 4)
-CREATE OR REPLACE FUNCTION fn_trg_log_stage_change()
+CREATE OR REPLACE FUNCTION public.fn_trg_log_stage_change()
 RETURNS TRIGGER AS $$
 BEGIN
     IF OLD.current_stage IS DISTINCT FROM NEW.current_stage THEN
-        INSERT INTO audit_logs (
-            action, entity_name, entity_id, old_values, new_values
+        -- Missing or cleared transaction context leaves legacy and automatic actions unattributed.
+        INSERT INTO public.audit_logs (
+            user_id, action, entity_name, entity_id, old_values, new_values
         ) VALUES (
+            NULLIF(current_setting('app.current_user_id', true), '')::integer,
             'STAGE_CHANGE', 'production_jobs', NEW.job_id,
             jsonb_build_object('stage', OLD.current_stage),
             jsonb_build_object('stage', NEW.current_stage)
@@ -624,3 +774,122 @@ INSERT INTO petty_cash_ledger (transaction_date, entry_type, category, amount, d
 (CURRENT_DATE, 'CASH_OUT', 'TEA_SNACKS', 850.00, 'Morning tea and bread for workshop craftsmen'),
 (CURRENT_DATE, 'CASH_OUT', 'WORKSHOP_HARDWARE', 1400.00, 'Emergency brass screws and sandpaper sheets')
 ON CONFLICT DO NOTHING;
+
+-- Financial audit prerequisites on fresh installations (existing databases use 010 and 013).
+ALTER TABLE public.showroom_invoices
+    ADD COLUMN IF NOT EXISTS subtotal_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00 CHECK (subtotal_amount >= 0),
+    ADD COLUMN IF NOT EXISTS discount_code VARCHAR(40),
+    ADD COLUMN IF NOT EXISTS discount_percent DECIMAL(5,2) NOT NULL DEFAULT 0.00 CHECK (discount_percent >= 0 AND discount_percent <= 100),
+    ADD COLUMN IF NOT EXISTS discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00 CHECK (discount_amount >= 0),
+    ADD COLUMN IF NOT EXISTS cash_received DECIMAL(12,2) NOT NULL DEFAULT 0.00 CHECK (cash_received >= 0),
+    ADD COLUMN IF NOT EXISTS change_due DECIMAL(12,2) NOT NULL DEFAULT 0.00 CHECK (change_due >= 0),
+    ADD COLUMN IF NOT EXISTS payment_reference VARCHAR(60),
+    ADD COLUMN IF NOT EXISTS invoice_status VARCHAR(20) NOT NULL DEFAULT 'PAID'
+        CHECK (invoice_status IN ('PAID', 'PENDING', 'VOIDED', 'REFUNDED')),
+    ADD COLUMN IF NOT EXISTS is_custom_order_deposit BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS till_number VARCHAR(20) NOT NULL DEFAULT 'Till #01',
+    ADD COLUMN IF NOT EXISTS billed_by_name VARCHAR(100) NOT NULL DEFAULT 'Yohan Methusael E J',
+    ADD COLUMN IF NOT EXISTS void_reason TEXT,
+    ADD COLUMN IF NOT EXISTS voided_by INT REFERENCES public.users(user_id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS voided_at TIMESTAMP WITH TIME ZONE;
+
+CREATE TABLE IF NOT EXISTS public.pos_till_sessions (
+    session_id SERIAL PRIMARY KEY,
+    session_date DATE NOT NULL UNIQUE,
+    till_number VARCHAR(20) NOT NULL DEFAULT 'Till #01',
+    opening_float DECIMAL(12,2) NOT NULL DEFAULT 25000.00 CHECK (opening_float >= 0),
+    opened_at VARCHAR(20) NOT NULL DEFAULT '08:30 AM',
+    notes_5000_count INT NOT NULL DEFAULT 26 CHECK (notes_5000_count >= 0),
+    notes_1000_count INT NOT NULL DEFAULT 38 CHECK (notes_1000_count >= 0),
+    notes_500_count INT NOT NULL DEFAULT 8 CHECK (notes_500_count >= 0),
+    notes_100_count INT NOT NULL DEFAULT 12 CHECK (notes_100_count >= 0),
+    coins_50_count INT NOT NULL DEFAULT 6 CHECK (coins_50_count >= 0),
+    counted_cash_amount DECIMAL(12,2) NOT NULL DEFAULT 173500.00 CHECK (counted_cash_amount >= 0),
+    expected_cash_amount DECIMAL(12,2) NOT NULL DEFAULT 173500.00 CHECK (expected_cash_amount >= 0),
+    variance_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    gross_day_revenue DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    safe_deposit_cash DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    session_status VARCHAR(20) NOT NULL DEFAULT 'OPEN'
+        CHECK (session_status IN ('OPEN', 'CLOSED')),
+    z_report_number VARCHAR(40),
+    closed_by_name VARCHAR(100),
+    verified_by_name VARCHAR(100),
+    closed_at TIMESTAMP WITH TIME ZONE
+);
+
+CREATE OR REPLACE TRIGGER trg_showroom_invoices_audit
+AFTER INSERT ON public.showroom_invoices
+FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE OR REPLACE TRIGGER trg_pos_till_sessions_audit
+AFTER UPDATE ON public.pos_till_sessions
+FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE OR REPLACE TRIGGER trg_worker_advances_audit
+AFTER INSERT OR UPDATE OF is_settled ON public.worker_advances
+FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE OR REPLACE TRIGGER trg_monthly_payroll_settlements_audit
+AFTER INSERT ON public.monthly_payroll_settlements
+FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE TABLE IF NOT EXISTS public.suppliers (
+    supplier_id SERIAL PRIMARY KEY,
+    supplier_code VARCHAR(20) UNIQUE NOT NULL,
+    company_name VARCHAR(120) NOT NULL,
+    contact_person VARCHAR(100) NOT NULL DEFAULT '',
+    phone VARCHAR(30) NOT NULL DEFAULT '',
+    email VARCHAR(100) NOT NULL DEFAULT '',
+    address VARCHAR(200) NOT NULL DEFAULT '',
+    primary_category VARCHAR(50) NOT NULL DEFAULT 'Timber',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    rating NUMERIC(3,2) NOT NULL DEFAULT 4.50,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS public.raw_material_receipts (
+    receipt_id SERIAL PRIMARY KEY,
+    grn_number VARCHAR(30) UNIQUE NOT NULL,
+    material_id INT NOT NULL REFERENCES public.raw_materials(material_id) ON DELETE RESTRICT,
+    supplier_id INT REFERENCES public.suppliers(supplier_id) ON DELETE SET NULL,
+    quantity_received NUMERIC(12,2) NOT NULL CHECK (quantity_received > 0),
+    unit_cost NUMERIC(12,2) NOT NULL CHECK (unit_cost >= 0),
+    moisture_pct NUMERIC(5,2) NOT NULL DEFAULT 12.00,
+    received_by VARCHAR(100) NOT NULL DEFAULT 'Workshop Foreman',
+    notes TEXT DEFAULT '',
+    received_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS public.raw_material_consumptions (
+    consumption_id SERIAL PRIMARY KEY,
+    job_reference VARCHAR(50) NOT NULL DEFAULT 'JOB-WORKSHOP-GEN',
+    production_job_id INT REFERENCES public.production_jobs(job_id) ON DELETE SET NULL,
+    material_id INT NOT NULL REFERENCES public.raw_materials(material_id) ON DELETE RESTRICT,
+    quantity_issued NUMERIC(12,2) NOT NULL CHECK (quantity_issued > 0),
+    unit_cost_at_time NUMERIC(12,2) NOT NULL DEFAULT 0.00 CHECK (unit_cost_at_time >= 0),
+    artisan_name VARCHAR(100) NOT NULL DEFAULT 'Senior Artisan',
+    notes TEXT DEFAULT '',
+    issued_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE OR REPLACE TRIGGER trg_raw_material_receipts_audit
+AFTER INSERT ON public.raw_material_receipts
+FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE OR REPLACE TRIGGER trg_raw_material_consumptions_audit
+AFTER INSERT ON public.raw_material_consumptions
+FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE OR REPLACE TRIGGER trg_showroom_manual_movement_audit
+AFTER INSERT ON public.showroom_stock_movements
+FOR EACH ROW WHEN (current_setting('app.audit_inventory_source', true) = 'MANUAL')
+EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE OR REPLACE TRIGGER trg_showroom_retail_price_audit
+AFTER UPDATE OF retail_price ON public.finished_furniture
+FOR EACH ROW WHEN (OLD.retail_price IS DISTINCT FROM NEW.retail_price)
+EXECUTE FUNCTION public.fn_audit_changes();
+
+CREATE OR REPLACE TRIGGER trg_workshop_job_created_audit
+AFTER INSERT ON public.production_jobs
+FOR EACH ROW EXECUTE FUNCTION public.fn_audit_changes();

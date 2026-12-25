@@ -64,8 +64,19 @@ public sealed partial class PermissionRepository
             ? DBNull.Value : request.GrantedKeys.Order(StringComparer.Ordinal).ToArray();
         await update.ExecuteNonQueryAsync(ct);
         var result = await ReadUserAsync(connection, transaction, userId, ct);
-        // Future audit integration point: actorId, before, result, before commit. No audit implementation here.
+        if (result is not null && (before.InheritsRole != result.InheritsRole ||
+            !before.GrantedKeys.ToHashSet(StringComparer.Ordinal).SetEquals(result.GrantedKeys)))
+        {
+            await SecurityAuditRepository.WriteAsync(connection, transaction, "PERMISSION_CHANGED",
+                "assistant_user_permissions", actorId, userId, ct, PermissionSnapshot(before), PermissionSnapshot(result));
+        }
         await transaction.CommitAsync(ct);
         return new(result);
     }
+
+    private static string PermissionSnapshot(UserPermissionSettings settings) =>
+        System.Text.Json.JsonSerializer.Serialize(new {
+            mode = settings.InheritsRole ? "Role defaults" : "Individual override",
+            permissions = settings.GrantedKeys.Order(StringComparer.Ordinal).ToArray()
+        });
 }

@@ -124,7 +124,7 @@ public sealed class RawMaterialService(IRawMaterialRepository repository)
         return result is null ? null : ToDto(result);
     }
 
-    public async Task<GoodsReceiptDto> PostGoodsReceiptAsync(PostGoodsReceiptRequest req, CancellationToken ct = default)
+    public async Task<GoodsReceiptDto> PostGoodsReceiptAsync(int actorId, PostGoodsReceiptRequest req, CancellationToken ct = default)
     {
         if (req.QuantityReceived <= 0)
             throw new ArgumentException("Quantity received must be greater than zero.");
@@ -134,6 +134,7 @@ public sealed class RawMaterialService(IRawMaterialRepository repository)
             throw new ArgumentException("Moisture percentage must be between 0 and 100.");
 
         var grn = await repository.RecordGoodsReceiptAsync(
+            actorId,
             req.MaterialId,
             req.SupplierId,
             req.QuantityReceived,
@@ -183,12 +184,13 @@ public sealed class RawMaterialService(IRawMaterialRepository repository)
         )).ToList();
     }
 
-    public async Task<JobMaterialDto> IssueMaterialToJobAsync(IssueMaterialRequest req, CancellationToken ct = default)
+    public async Task<JobMaterialDto> IssueMaterialToJobAsync(int actorId, IssueMaterialRequest req, CancellationToken ct = default)
     {
         if (req.QuantityIssued <= 0)
             throw new ArgumentException("Quantity issued must be greater than zero.");
 
         var record = await repository.RecordConsumptionAsync(
+            actorId,
             string.IsNullOrWhiteSpace(req.JobId) ? "JOB-WORKSHOP-GEN" : req.JobId.Trim(),
             req.MaterialId,
             req.QuantityIssued,

@@ -457,6 +457,7 @@ public sealed class CounterReceiptService(IPosCounterRepository repository)
     }
 
     public async Task<PosWriteResult<PosTillSummaryDto>> UpdateTillCountAsync(
+        int actorId,
         DateOnly? date,
         TillDenominationRequest request,
         CancellationToken ct)
@@ -472,7 +473,7 @@ public sealed class CounterReceiptService(IPosCounterRepository repository)
         if (string.Equals(current.SessionStatus, "CLOSED", StringComparison.OrdinalIgnoreCase))
             return new(Error: PosWriteError.TillClosed, Message: "Till session is already locked for this date.");
 
-        var updated = await repository.SaveTillCountAsync(targetDate, request, ct);
+        var updated = await repository.SaveTillCountAsync(actorId, targetDate, request, ct);
         return new(MapTillSession(updated));
     }
 

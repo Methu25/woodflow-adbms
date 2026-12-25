@@ -16,6 +16,10 @@ export const routes: Routes = [
     loadComponent: () => import('./layouts/shell/shell.component').then(m => m.ShellComponent),
     children: [
       {
+        path: 'users/audit-logs', title: 'Audit Logs | WoodFlow', canActivate: [ownerGuard],
+        loadComponent: () => import('./features/audit-logs/audit-logs.component').then(m => m.AuditLogsComponent),
+      },
+      {
         path: 'users/password-recovery', title: 'Password Reset Requests | WoodFlow', canActivate: [ownerGuard],
         loadComponent: () => import('./features/password-recovery/recovery-inbox.component').then(m => m.RecoveryInboxComponent),
       },

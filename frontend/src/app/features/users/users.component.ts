@@ -10,6 +10,7 @@ import { AccountStatus, Category, Counts, ManagedUser, Role, UserPage, UsersServ
 import { PermissionAdminService, PermissionMatrix, PermissionModule } from './permissions/permissions.service';
 import { UserFeedback, UserFeedbackDialogComponent } from './shared/user-feedback-dialog.component';
 import { RecoveryService } from '../password-recovery/recovery.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Component({
   selector: 'app-users', standalone: true, imports: [DatePipe, ReactiveFormsModule, RouterLink, UserFeedbackDialogComponent],
@@ -22,6 +23,7 @@ export class UsersComponent {
   private readonly destroyRef = inject(DestroyRef);
   readonly auth = inject(AuthService);
   readonly recovery = inject(RecoveryService);
+  readonly notifications = inject(NotificationsService);
   @ViewChild('detailsDialog') private dialog?: ElementRef<HTMLDialogElement>;
   @ViewChild(UserFeedbackDialogComponent) private dialogs!: UserFeedbackDialogComponent;
   readonly category = signal<Category>('owners');
@@ -57,7 +59,7 @@ export class UsersComponent {
   private countRequest?: Subscription;
   @ViewChild('feedback') private feedback?: ElementRef<HTMLElement>;
 
-  constructor() { this.refreshCounts(); this.load(); this.recovery.refreshPendingCount(); }
+  constructor() { this.refreshCounts(); this.load(); this.recovery.refreshPendingCount(); this.notifications.refreshUnreadCount(); }
   title() { return this.categories.find(c => c.key === this.category())!.label; }
   pages() { const r = this.result(); return r ? Math.max(1, Math.ceil(r.total / r.pageSize)) : 1; }
   own(user: ManagedUser) { return user.userId === this.auth.user()?.userId; }

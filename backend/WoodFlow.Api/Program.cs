@@ -49,6 +49,9 @@ builder.Services.AddSingleton<RawMaterialService>();
 builder.Services.AddSingleton<SupplierService>();
 builder.Services.AddSingleton<IPosCounterRepository, PosCounterRepository>();
 builder.Services.AddSingleton<CounterReceiptService>();
+builder.Services.AddSingleton<IQuotationRepository, QuotationRepository>();
+builder.Services.AddSingleton<QuotationService>();
+builder.Services.AddSingleton<IOwnerNotificationRepository, OwnerNotificationRepository>();
 builder.Services.AddScoped<IWorkshopCarpentryService, WorkshopCarpentryService>();
 builder.Services.AddScoped<AccountCookieEvents>();
 builder.Services.AddAntiforgery(options =>

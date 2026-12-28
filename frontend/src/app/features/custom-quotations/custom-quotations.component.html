@@ -1,0 +1,481 @@
+<section class="quotations-page">
+  <header class="page-heading">
+    <div>
+      <h1>Custom Orders</h1>
+      <p>Create custom furniture orders, calculate suggested prices, and record customer-agreed prices.</p>
+    </div>
+    <div class="header-actions">
+      @if (permissions.has('quotations.create')) {
+        <button type="button" class="primary btn-new-order" (click)="openNewQuotation()">+ New Custom Order</button>
+      }
+    </div>
+  </header>
+
+  <div class="overview-layout">
+    <div class="kpi-grid">
+      <button
+        type="button"
+        class="kpi-card"
+        [class.selected]="selectedStatus() === 'CONVERTED'"
+        (click)="selectKpiCard('CONVERTED')"
+      >
+        <span class="kpi-label">Total Custom Orders (This Month)</span>
+        <strong class="kpi-value">{{ monthlyOrdersCount() }}</strong>
+        <small>Confirmed orders within this month</small>
+      </button>
+
+      <button
+        type="button"
+        class="kpi-card"
+        [class.selected]="selectedStatus() === 'DRAFT'"
+        (click)="selectKpiCard('DRAFT')"
+      >
+        <span class="kpi-label">Drafts</span>
+        <strong class="kpi-value">{{ draftCount() }}</strong>
+        <small>Saved drafts before price agreement</small>
+      </button>
+
+      <button
+        type="button"
+        class="kpi-card"
+        [class.selected]="selectedStatus() === 'PRICE_AGREED'"
+        (click)="selectKpiCard('PRICE_AGREED')"
+      >
+        <span class="kpi-label">Price Agreed</span>
+        <strong class="kpi-value">{{ agreedCount() }}</strong>
+        <small>Waiting for advance deposit &amp; confirmation</small>
+      </button>
+
+      <button
+        type="button"
+        class="kpi-card"
+        [class.selected]="selectedStatus() === 'CANCELLED'"
+        (click)="selectKpiCard('CANCELLED')"
+      >
+        <span class="kpi-label">Cancelled Orders</span>
+        <strong class="kpi-value">{{ cancelledCount() }}</strong>
+        <small>Automatically deleted after 7 days</small>
+      </button>
+    </div>
+
+    <aside class="policy-sidebar">
+      <div class="policy-sidebar-head">
+        <div>
+          <p class="eyebrow">{{ isOwner() ? 'OWNER CONTROL' : 'YOUR PRICING LIMITS' }}</p>
+          <h3>Profit &amp; Discount Policy</h3>
+        </div>
+        @if (isOwner()) {
+          <button type="button" class="mini-edit-btn primary" (click)="showDiscountModal.set(true)">Edit</button>
+        }
+      </div>
+
+      <div class="policy-stats">
+        <div class="policy-stat">
+          <span>Default Profit Margin</span>
+          <strong>{{ discountSettings().defaultProfitPercent }}%</strong>
+          <small>{{ isOwner() ? 'Editable by Owner only' : 'Fixed by Owner' }}</small>
+        </div>
+        <div class="policy-stat">
+          <span>Default Discount</span>
+          <strong>{{ discountSettings().defaultDiscountPercent }}%</strong>
+          <small>Starting discount on new orders</small>
+        </div>
+      </div>
+
+      <div class="policy-band-box">
+        <span class="band-title">{{ isOwner() ? 'Assistant Discount Range' : 'Your Allowed Discount Range' }}</span>
+        <strong class="band-range">{{ discountSettings().assistantMinDiscountPercent }}% to {{ discountSettings().assistantMaxDiscountPercent }}%</strong>
+        <p class="band-explain">
+          @if (isOwner()) {
+            Sales Assistants can adjust the discount by up to <b>±{{ discountSettings().assistantMaxDeltaPercent }} percentage points</b> from your {{ discountSettings().defaultDiscountPercent }}% default.
+          } @else {
+            The Owner's default discount is <b>{{ discountSettings().defaultDiscountPercent }}%</b>. You can lower or raise it by up to <b>±{{ discountSettings().assistantMaxDeltaPercent }} percentage points</b> (minimum <b>{{ discountSettings().assistantMinDiscountPercent }}%</b>, maximum <b>{{ discountSettings().assistantMaxDiscountPercent }}%</b>).
+          }
+        </p>
+      </div>
+    </aside>
+  </div>
+
+  @if (!showEditor()) {
+    <div class="panel">
+      <div class="toolbar">
+        <div class="status-pills" role="tablist" aria-label="Filter custom orders by status">
+          @for (st of statusFilters; track st) {
+            <button
+              type="button"
+              class="pill"
+              [class.active]="selectedStatus() === st"
+              (click)="setStatusFilter(st)"
+            >
+              {{ st === 'ALL' ? 'All' : statusLabel(st) }}
+            </button>
+          }
+        </div>
+        <div class="search-box">
+          <input
+            type="search"
+            placeholder="Search order #, customer, phone, timber…"
+            [ngModel]="searchQuery()"
+            (ngModelChange)="searchQuery.set($event)"
+            (keyup.enter)="loadWorkspace()"
+            aria-label="Search custom orders"
+          />
+          <button type="button" (click)="loadWorkspace()">Search</button>
+        </div>
+      </div>
+
+      @if (loading()) {
+        <p class="empty-state">Loading custom orders…</p>
+      } @else if (quotations().length === 0) {
+        <div class="empty-state">
+          <p class="empty-msg">
+            @switch (selectedStatus()) {
+              @case ('DRAFT') { No draft orders. }
+              @case ('PRICE_AGREED') { No price-agreed orders. }
+              @case ('CONVERTED') { No confirmed custom orders yet. }
+              @case ('CANCELLED') { No cancelled orders. }
+              @default { No custom orders yet. }
+            }
+          </p>
+        </div>
+      } @else {
+        <div class="cards-grid">
+          @for (item of quotations(); track item.quotationId) {
+            <article class="quote-card" tabindex="0" (click)="openQuotation(item)" (keyup.enter)="openQuotation(item)">
+              <div class="quote-card-top">
+                <span class="quote-no">{{ item.quotationNumber }}</span>
+                <span class="badge" [attr.data-status]="item.quotationStatus">{{ statusLabel(item.quotationStatus) }}</span>
+              </div>
+              <h3>{{ item.furnitureCategory }} · {{ item.timberType }}</h3>
+              <p class="quote-desc">{{ item.furnitureDescription }}</p>
+              <div class="quote-meta">
+                <span><strong>Customer:</strong> {{ item.customerName }}</span>
+                <span><strong>Phone:</strong> {{ item.primaryPhone }}</span>
+                <span><strong>Qty:</strong> {{ item.quantity }}</span>
+                @if (item.hasSketch) {
+                  <span class="sketch-tag">Sketch attached</span>
+                }
+              </div>
+              <div class="quote-prices">
+                <div>
+                  <small>Suggested Price</small>
+                  <strong>{{ formatLkr(item.pricing.suggestedSellingPrice) }}</strong>
+                </div>
+                <div>
+                  <small>Agreed Price</small>
+                  <strong class="accent">{{ formatLkr(item.pricing.agreedPrice) }}</strong>
+                </div>
+              </div>
+              <div class="quote-footer">
+                <small>Discount: {{ item.pricing.discountPercent }}% · Profit: {{ item.pricing.profitPercent }}%</small>
+                <div class="card-actions">
+                  <button type="button" class="card-btn" (click)="openQuotation(item); $event.stopPropagation()">Order Details</button>
+                  @if (isOwner() && item.quotationStatus !== 'CONVERTED') {
+                    <button type="button" class="card-btn primary" (click)="openQuotationForEdit(item, $event)">Edit Order</button>
+                  }
+                </div>
+              </div>
+            </article>
+          }
+        </div>
+      }
+    </div>
+  } @else {
+    <div class="editor-layout">
+      <div class="panel editor-main">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">{{ editingId() ? selectedQuotation()?.quotationNumber : 'NEW CUSTOM ORDER' }}</p>
+            <h2>
+              {{
+                !editingId()
+                  ? 'Create New Custom Order'
+                  : isEditMode()
+                    ? 'Edit Custom Order'
+                    : 'Custom Order Details (Read-Only)'
+              }}
+            </h2>
+          </div>
+          <div class="header-actions">
+            @if (editingId() && !isEditMode() && !isConverted() && isOwner()) {
+              <button type="button" class="primary" (click)="enterEditMode()">Edit Order</button>
+            }
+            <button type="button" (click)="closeEditor()">← Back to Custom Orders</button>
+          </div>
+        </div>
+
+        <div class="editor-body">
+          @if (isConverted()) {
+            <div class="banner banner-info">
+              This custom order is finalized under <strong>{{ selectedQuotation()?.linkedOrderNumber }}</strong> and is read-only.
+            </div>
+          } @else if (editingId() && !isEditMode()) {
+            <div class="banner banner-info">
+              @if (isOwner()) {
+                This saved custom order is locked to prevent accidental changes. Click <strong>Edit Order</strong> above to modify price, quantity, or any detail.
+              } @else {
+                This saved custom order is read-only. Only the <strong>Owner</strong> can edit a saved custom order.
+              }
+            </div>
+          }
+
+          <!-- Section 1: Customer Details -->
+          <fieldset [disabled]="isReadOnly() || saving()">
+            <legend>1. Customer Details</legend>
+            <div class="grid-2">
+              <label class="field">
+                <span>Customer Full Name *</span>
+                <input type="text" [ngModel]="customerName()" (ngModelChange)="customerName.set($event)" placeholder="e.g., Sunil Jayakody" />
+              </label>
+              <label class="field">
+                <span>Delivery Address</span>
+                <input type="text" [ngModel]="deliveryAddress()" (ngModelChange)="deliveryAddress.set($event)" placeholder="No 45, Pannipitiya Road, Kottawa" />
+              </label>
+            </div>
+
+            <div class="grid-3">
+              <label class="field">
+                <span>Primary Phone Number *</span>
+                <input type="tel" [ngModel]="primaryPhone()" (ngModelChange)="primaryPhone.set($event)" placeholder="0771234567" />
+              </label>
+              <label class="field">
+                <span>Secondary Phone Number</span>
+                <input type="tel" [ngModel]="secondaryPhone()" (ngModelChange)="secondaryPhone.set($event)" placeholder="Alternate phone number" />
+              </label>
+              <label class="field">
+                <span>WhatsApp Number</span>
+                <input type="tel" [ngModel]="whatsappNumber()" (ngModelChange)="whatsappNumber.set($event)" placeholder="Defaults to primary phone" />
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Customer Notes</span>
+              <input type="text" [ngModel]="customerNotes()" (ngModelChange)="customerNotes.set($event)" placeholder="Delivery access or special customer preferences" />
+            </label>
+          </fieldset>
+
+          <!-- Section 2: Furniture Specifications -->
+          <fieldset [disabled]="isReadOnly() || saving()">
+            <legend>2. Furniture Specifications &amp; Sketch</legend>
+            <div class="grid-3">
+              <label class="field">
+                <span>Furniture Category *</span>
+                <select [ngModel]="furnitureCategory()" (ngModelChange)="furnitureCategory.set($event)">
+                  @for (cat of categories(); track cat) {
+                    <option [value]="cat">{{ cat }}</option>
+                  }
+                </select>
+              </label>
+              <label class="field">
+                <span>Timber Type *</span>
+                <select [ngModel]="timberType()" (ngModelChange)="timberType.set($event)">
+                  @for (t of timberTypes(); track t) {
+                    <option [value]="t">{{ t }}</option>
+                  }
+                </select>
+              </label>
+              <label class="field">
+                <span>Quantity *</span>
+                <input type="number" min="1" max="500" [ngModel]="quantity()" (ngModelChange)="quantity.set(+$event)" />
+              </label>
+            </div>
+
+            <div class="grid-2">
+              <label class="field">
+                <span>Dimensions (Optional)</span>
+                <input type="text" [ngModel]="dimensionsSpec()" (ngModelChange)="dimensionsSpec.set($event)" placeholder='e.g., 72" x 60" x 24"' />
+              </label>
+              <label class="field">
+                <span>Sketch / Reference Image (PNG, JPG, WEBP · max 5 MB)</span>
+                <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onSketchSelected($event)" />
+              </label>
+            </div>
+
+            @if (pendingSketchPreview() || existingSketchUrl()) {
+              <div class="sketch-preview">
+                <img [src]="pendingSketchPreview() || existingSketchUrl()" alt="Custom furniture sketch preview" />
+                <small>{{ pendingSketchFile()?.name || existingSketchName() }}</small>
+              </div>
+            }
+
+            <label class="field">
+              <span>Furniture Description *</span>
+              <textarea rows="3" [ngModel]="furnitureDescription()" (ngModelChange)="furnitureDescription.set($event)" placeholder="Describe carvings, drawers, upholstery fabric, polish finish…"></textarea>
+            </label>
+            <label class="field">
+              <span>Design Notes</span>
+              <textarea rows="2" [ngModel]="designNotes()" (ngModelChange)="designNotes.set($event)" placeholder="Special workshop notes or customer customizations"></textarea>
+            </label>
+          </fieldset>
+
+          <!-- Section 3: Cost & Pricing Inputs -->
+          <fieldset [disabled]="isReadOnly() || saving()">
+            <legend>3. Estimated Costs (Per Unit) &amp; Pricing Rules</legend>
+            <p class="hint">Enter estimated costs per single unit — the system automatically multiplies by Quantity ({{ effectiveQuantity() }}). Profit is markup on total cost; optional tax (%) is applied first, then discount (%) on the taxed price.</p>
+            <div class="grid-2">
+              <label class="field">
+                <span>Raw Furniture Cost (Moratuwa, LKR)</span>
+                <input type="number" min="0" step="500" [ngModel]="rawMoratuwaCost()" (ngModelChange)="rawMoratuwaCost.set(+$event)" />
+              </label>
+              <label class="field">
+                <span>Delivery Cost (LKR)</span>
+                <input type="number" min="0" step="250" [ngModel]="deliveryCost()" (ngModelChange)="deliveryCost.set(+$event)" />
+              </label>
+              <label class="field">
+                <span>Finishing Cost (LKR)</span>
+                <input type="number" min="0" step="250" [ngModel]="finishingCost()" (ngModelChange)="finishingCost.set(+$event)" />
+              </label>
+              <label class="field">
+                <span>Other Applicable Costs (LKR)</span>
+                <input type="number" min="0" step="250" [ngModel]="otherCosts()" (ngModelChange)="otherCosts.set(+$event)" />
+              </label>
+            </div>
+
+            <div class="grid-3">
+              <label class="field">
+                <span>Profit Markup (%)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="500"
+                  step="0.5"
+                  [readonly]="!isOwner()"
+                  [disabled]="!isOwner()"
+                  [ngModel]="profitPercent()"
+                  (ngModelChange)="isOwner() && profitPercent.set(+$event)"
+                />
+                @if (isOwner()) {
+                  <small class="discount-help">Default is <b>{{ discountSettings().defaultProfitPercent }}%</b>. Only the Owner can change profit margin.</small>
+                } @else {
+                  <small class="discount-help">Locked at Owner's default (<b>{{ discountSettings().defaultProfitPercent }}%</b>). Only the Owner can edit profit margin.</small>
+                }
+              </label>
+              <label class="field">
+                <span>Optional Tax (%)</span>
+                <input type="number" min="0" max="100" step="0.5" [ngModel]="taxPercent()" (ngModelChange)="taxPercent.set(+$event)" />
+              </label>
+              <label class="field">
+                <span>Discount (%)</span>
+                <input
+                  type="number"
+                  [min]="allowedMinDiscount()"
+                  [max]="allowedMaxDiscount()"
+                  step="0.5"
+                  [ngModel]="discountPercent()"
+                  (ngModelChange)="discountPercent.set(+$event)"
+                />
+                @if (discountRangeError()) {
+                  <small class="field-error">{{ discountRangeError() }}</small>
+                } @else if (isOwner()) {
+                  <small class="discount-help">
+                    Owner can set <b>0%–50%</b> (current default: <b>{{ discountSettings().defaultDiscountPercent }}%</b>).
+                  </small>
+                } @else {
+                  <small class="discount-help">
+                    Default is <b>{{ discountSettings().defaultDiscountPercent }}%</b>. You can adjust by up to <b>±{{ discountSettings().assistantMaxDeltaPercent }}%</b> (<b>{{ allowedMinDiscount() }}% to {{ allowedMaxDiscount() }}%</b>).
+                  </small>
+                }
+              </label>
+            </div>
+
+            <div class="field-row agreed-row">
+              <label class="field grow">
+                <span>Final Agreed Price (LKR)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  [ngModel]="agreedPrice()"
+                  (ngModelChange)="agreedPrice.set($event === '' || $event === null ? null : +$event)"
+                  placeholder="Enter final price agreed with customer"
+                />
+              </label>
+              <button type="button" class="inline-btn" (click)="applySuggestedAsAgreed()">Use Suggested Price</button>
+            </div>
+          </fieldset>
+
+          @if (!isReadOnly()) {
+            <div class="form-actions">
+              <button type="button" (click)="cancelEdit()" [disabled]="saving()">
+                {{ editingId() ? 'Cancel Edit' : 'Cancel' }}
+              </button>
+              @if ((!editingId() && permissions.has('quotations.create')) || (editingId() && isOwner())) {
+                <button type="button" (click)="saveQuotation('DRAFT')" [disabled]="saving() || !!discountRangeError()">
+                  {{ saving() ? 'Saving…' : 'Save as Draft' }}
+                </button>
+                <button type="button" class="primary" (click)="saveQuotation('PRICE_AGREED')" [disabled]="saving() || !!discountRangeError()">
+                  {{ saving() ? 'Saving…' : 'Save with Agreed Price' }}
+                </button>
+              }
+              @if (editingId() && isOwner() && selectedQuotation()?.quotationStatus !== 'CANCELLED' && selectedQuotation()?.quotationStatus !== 'CONVERTED') {
+                <button type="button" class="danger" (click)="cancelCurrentOrder()" [disabled]="saving()">Cancel Order</button>
+              }
+              @if (editingId() && selectedQuotation()?.quotationStatus === 'DRAFT' && permissions.has('quotations.delete')) {
+                <button type="button" class="danger" (click)="deleteCurrentDraft()" [disabled]="saving()">Delete Draft</button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+
+      <!-- Live Cost Breakdown Sidebar -->
+      <aside class="panel summary-card">
+        <div class="panel-heading">
+          <h3>Live Cost Breakdown</h3>
+        </div>
+        <div class="summary-body">
+          <div class="sum-row"><span>Moratuwa Raw Cost (per unit)</span><strong>{{ formatLkr(rawMoratuwaCost()) }}</strong></div>
+          <div class="sum-row"><span>Delivery Cost (per unit)</span><strong>{{ formatLkr(deliveryCost()) }}</strong></div>
+          <div class="sum-row"><span>Finishing Cost (per unit)</span><strong>{{ formatLkr(finishingCost()) }}</strong></div>
+          <div class="sum-row"><span>Other Costs (per unit)</span><strong>{{ formatLkr(otherCosts()) }}</strong></div>
+          <div class="sum-row divider"><span>Unit Estimated Cost</span><strong>{{ formatLkr(unitEstimatedCost()) }}</strong></div>
+          <div class="sum-row"><span>Quantity</span><strong>× {{ effectiveQuantity() }}</strong></div>
+          <div class="sum-row divider"><span>Total Estimated Cost</span><strong>{{ formatLkr(totalEstimatedCost()) }}</strong></div>
+          <div class="sum-row"><span>After Profit Markup (+{{ profitPercent() }}%)</span><strong>{{ formatLkr(priceAfterProfit()) }}</strong></div>
+          <div class="sum-row"><span>Tax (+{{ taxPercent() }}%)</span><strong>{{ formatLkr(taxAmount()) }}</strong></div>
+          <div class="sum-row"><span>Price After Tax</span><strong>{{ formatLkr(priceAfterTax()) }}</strong></div>
+          <div class="sum-row discount"><span>Discount (-{{ discountPercent() }}%)</span><strong>-{{ formatLkr(discountAmount()) }}</strong></div>
+          <div class="sum-total">
+            <span>Suggested Selling Price</span>
+            <strong>{{ formatLkr(suggestedSellingPrice()) }}</strong>
+          </div>
+          <div class="sum-agreed">
+            <span>Final Agreed Price</span>
+            <strong>{{ formatLkr(agreedPrice()) }}</strong>
+          </div>
+          <div class="future-box">
+            <p class="eyebrow">NEXT FEATURE PREVIEW</p>
+            <p>Estimated ⅓ Advance Deposit: <strong>{{ formatLkr(previewMinDeposit()) }}</strong></p>
+            <small>Advance deposit collection, order confirmation, and workshop job creation will connect here in Feature 2.</small>
+          </div>
+        </div>
+      </aside>
+    </div>
+  }
+
+  @if (showDiscountModal() && isOwner()) {
+    <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Owner Pricing and Discount Policy">
+      <div class="modal-card">
+        <h3>Owner Pricing &amp; Discount Policy</h3>
+        <p>Set the default profit margin (Owner only) and default discount, plus the percentage-point range (1–5) Sales Assistants may adjust discount above or below the default.</p>
+        <label class="field">
+          <span>Default Profit Margin (%) · 0 to 500 (Owner Only)</span>
+          <input type="number" min="0" max="500" step="0.5" [ngModel]="policyDefaultProfit()" (ngModelChange)="policyDefaultProfit.set(+$event)" />
+        </label>
+        <label class="field">
+          <span>Default Discount (%) · 0 to 50</span>
+          <input type="number" min="0" max="50" step="0.5" [ngModel]="policyDefaultDiscount()" (ngModelChange)="policyDefaultDiscount.set(+$event)" />
+        </label>
+        <label class="field">
+          <span>Assistant Permitted Discount Adjustment (± percentage points · 1 to 5)</span>
+          <input type="number" min="1" max="5" step="0.5" [ngModel]="policyAssistantDelta()" (ngModelChange)="policyAssistantDelta.set(+$event)" />
+        </label>
+        <div class="form-actions">
+          <button type="button" (click)="showDiscountModal.set(false)">Cancel</button>
+          <button type="button" class="primary" (click)="saveDiscountPolicy()" [disabled]="saving()">Save Policy</button>
+        </div>
+      </div>
+    </div>
+  }
+  <app-user-feedback-dialog />
+</section>

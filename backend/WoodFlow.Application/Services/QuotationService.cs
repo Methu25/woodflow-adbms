@@ -68,8 +68,10 @@ public sealed class QuotationService(IQuotationRepository repository)
         record.WhatsappNumber,
         record.DeliveryAddress,
         record.SecondaryPhone,
+        record.RepresentativeName,
         record.CustomerNotes,
         record.FurnitureCategory,
+        record.ItemName,
         record.TimberType,
         record.FurnitureDescription,
         record.Quantity,
@@ -259,6 +261,14 @@ public sealed class QuotationService(IQuotationRepository repository)
         if (!QuotationCategories.All.Contains(request.FurnitureCategory, StringComparer.Ordinal))
             return new(Error: QuotationWriteError.Validation, ErrorCode: "INVALID_CATEGORY", Message: "Selected furniture category is not supported.");
 
+        var itemName = request.ItemName?.Trim() ?? string.Empty;
+        if (itemName.Length > 120)
+            return new(Error: QuotationWriteError.Validation, ErrorCode: "ITEM_NAME_TOO_LONG", Message: "Item name must be 120 characters or fewer.");
+
+        var representativeName = string.IsNullOrWhiteSpace(request.RepresentativeName) ? null : request.RepresentativeName.Trim();
+        if (representativeName is not null && representativeName.Length > 100)
+            return new(Error: QuotationWriteError.Validation, ErrorCode: "REPRESENTATIVE_NAME_TOO_LONG", Message: "Representative name must be 100 characters or fewer.");
+
         if (!QuotationTimberTypes.All.Contains(request.TimberType, StringComparer.Ordinal))
             return new(Error: QuotationWriteError.Validation, ErrorCode: "INVALID_TIMBER", Message: "Selected timber type is not supported.");
 
@@ -328,8 +338,10 @@ public sealed class QuotationService(IQuotationRepository repository)
             string.IsNullOrWhiteSpace(request.SecondaryPhone) ? null : request.SecondaryPhone.Trim(),
             whatsapp,
             string.IsNullOrWhiteSpace(request.DeliveryAddress) ? null : request.DeliveryAddress.Trim(),
+            representativeName,
             string.IsNullOrWhiteSpace(request.CustomerNotes) ? null : request.CustomerNotes.Trim(),
             request.FurnitureCategory,
+            itemName,
             request.TimberType,
             description,
             request.Quantity,

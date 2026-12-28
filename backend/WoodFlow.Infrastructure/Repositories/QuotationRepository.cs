@@ -17,8 +17,10 @@ public sealed class QuotationRepository(Database database) : IQuotationRepositor
             c.whatsapp_number,
             c.delivery_address,
             q.secondary_phone,
+            q.representative_name,
             q.customer_notes,
             q.furniture_category,
+            q.item_name,
             q.timber_type,
             q.furniture_description,
             q.quantity,
@@ -67,6 +69,8 @@ public sealed class QuotationRepository(Database database) : IQuotationRepositor
                   OR c.full_name ILIKE @search
                   OR c.phone_number ILIKE @search
                   OR q.furniture_category ILIKE @search
+                  OR q.item_name ILIKE @search
+                  OR COALESCE(q.representative_name, '') ILIKE @search
                   OR q.timber_type ILIKE @search
                   OR q.furniture_description ILIKE @search
               )
@@ -151,15 +155,15 @@ public sealed class QuotationRepository(Database database) : IQuotationRepositor
 
             const string sql = """
                 INSERT INTO public.custom_quotations (
-                    quotation_number, customer_id, secondary_phone, customer_notes,
-                    furniture_category, timber_type, furniture_description, quantity,
+                    quotation_number, customer_id, secondary_phone, representative_name, customer_notes,
+                    furniture_category, item_name, timber_type, furniture_description, quantity,
                     dimensions_spec, design_notes,
                     raw_moratuwa_cost, delivery_cost, finishing_cost, other_costs,
                     profit_percent, tax_percent, discount_percent,
                     agreed_price, quotation_status, created_by, updated_by
                 ) VALUES (
-                    '', @customerId, @secondaryPhone, @customerNotes,
-                    @category, @timber, @description, @quantity,
+                    '', @customerId, @secondaryPhone, @representativeName, @customerNotes,
+                    @category, @itemName, @timber, @description, @quantity,
                     @dimensions, @designNotes,
                     @rawCost, @deliveryCost, @finishingCost, @otherCosts,
                     @profitPct, @taxPct, @discountPct,
@@ -208,8 +212,10 @@ public sealed class QuotationRepository(Database database) : IQuotationRepositor
                 UPDATE public.custom_quotations
                 SET customer_id = @customerId,
                     secondary_phone = @secondaryPhone,
+                    representative_name = @representativeName,
                     customer_notes = @customerNotes,
                     furniture_category = @category,
+                    item_name = @itemName,
                     timber_type = @timber,
                     furniture_description = @description,
                     quantity = @quantity,
@@ -507,8 +513,10 @@ public sealed class QuotationRepository(Database database) : IQuotationRepositor
     {
         cmd.Parameters.Add("customerId", NpgsqlDbType.Integer).Value = customerId;
         cmd.Parameters.Add("secondaryPhone", NpgsqlDbType.Varchar).Value = (object?)model.SecondaryPhone ?? DBNull.Value;
+        cmd.Parameters.Add("representativeName", NpgsqlDbType.Varchar).Value = (object?)model.RepresentativeName ?? DBNull.Value;
         cmd.Parameters.Add("customerNotes", NpgsqlDbType.Text).Value = (object?)model.CustomerNotes ?? DBNull.Value;
         cmd.Parameters.Add("category", NpgsqlDbType.Varchar).Value = model.FurnitureCategory;
+        cmd.Parameters.Add("itemName", NpgsqlDbType.Varchar).Value = model.ItemName;
         cmd.Parameters.Add("timber", NpgsqlDbType.Varchar).Value = model.TimberType;
         cmd.Parameters.Add("description", NpgsqlDbType.Text).Value = model.FurnitureDescription;
         cmd.Parameters.Add("quantity", NpgsqlDbType.Integer).Value = model.Quantity;
@@ -535,35 +543,37 @@ public sealed class QuotationRepository(Database database) : IQuotationRepositor
         WhatsappNumber: r.IsDBNull(5) ? null : r.GetString(5),
         DeliveryAddress: r.IsDBNull(6) ? null : r.GetString(6),
         SecondaryPhone: r.IsDBNull(7) ? null : r.GetString(7),
-        CustomerNotes: r.IsDBNull(8) ? null : r.GetString(8),
-        FurnitureCategory: r.GetString(9),
-        TimberType: r.GetString(10),
-        FurnitureDescription: r.GetString(11),
-        Quantity: r.GetInt32(12),
-        DimensionsSpec: r.IsDBNull(13) ? null : r.GetString(13),
-        DesignNotes: r.IsDBNull(14) ? null : r.GetString(14),
-        SketchFileName: r.IsDBNull(15) ? null : r.GetString(15),
-        SketchContentType: r.IsDBNull(16) ? null : r.GetString(16),
-        SketchStorageKey: r.IsDBNull(17) ? null : r.GetString(17),
-        RawMoratuwaCost: r.GetDecimal(18),
-        DeliveryCost: r.GetDecimal(19),
-        FinishingCost: r.GetDecimal(20),
-        OtherCosts: r.GetDecimal(21),
-        ProfitPercent: r.GetDecimal(22),
-        TaxPercent: r.GetDecimal(23),
-        DiscountPercent: r.GetDecimal(24),
-        TotalEstimatedCost: r.GetDecimal(25),
-        PriceAfterProfit: r.GetDecimal(26),
-        TaxAmount: r.GetDecimal(27),
-        DiscountAmount: r.GetDecimal(28),
-        SuggestedSellingPrice: r.GetDecimal(29),
-        AgreedPrice: r.IsDBNull(30) ? null : r.GetDecimal(30),
-        QuotationStatus: r.GetString(31),
-        CreatedBy: r.IsDBNull(32) ? null : r.GetInt32(32),
-        CreatedByName: r.IsDBNull(33) ? null : r.GetString(33),
-        UpdatedBy: r.IsDBNull(34) ? null : r.GetInt32(34),
-        LinkedOrderId: r.IsDBNull(35) ? null : r.GetInt32(35),
-        LinkedOrderNumber: r.IsDBNull(36) ? null : r.GetString(36),
-        CreatedAt: r.GetFieldValue<DateTimeOffset>(37),
-        UpdatedAt: r.GetFieldValue<DateTimeOffset>(38));
+        RepresentativeName: r.IsDBNull(8) ? null : r.GetString(8),
+        CustomerNotes: r.IsDBNull(9) ? null : r.GetString(9),
+        FurnitureCategory: r.GetString(10),
+        ItemName: r.IsDBNull(11) ? string.Empty : r.GetString(11),
+        TimberType: r.GetString(12),
+        FurnitureDescription: r.GetString(13),
+        Quantity: r.GetInt32(14),
+        DimensionsSpec: r.IsDBNull(15) ? null : r.GetString(15),
+        DesignNotes: r.IsDBNull(16) ? null : r.GetString(16),
+        SketchFileName: r.IsDBNull(17) ? null : r.GetString(17),
+        SketchContentType: r.IsDBNull(18) ? null : r.GetString(18),
+        SketchStorageKey: r.IsDBNull(19) ? null : r.GetString(19),
+        RawMoratuwaCost: r.GetDecimal(20),
+        DeliveryCost: r.GetDecimal(21),
+        FinishingCost: r.GetDecimal(22),
+        OtherCosts: r.GetDecimal(23),
+        ProfitPercent: r.GetDecimal(24),
+        TaxPercent: r.GetDecimal(25),
+        DiscountPercent: r.GetDecimal(26),
+        TotalEstimatedCost: r.GetDecimal(27),
+        PriceAfterProfit: r.GetDecimal(28),
+        TaxAmount: r.GetDecimal(29),
+        DiscountAmount: r.GetDecimal(30),
+        SuggestedSellingPrice: r.GetDecimal(31),
+        AgreedPrice: r.IsDBNull(32) ? null : r.GetDecimal(32),
+        QuotationStatus: r.GetString(33),
+        CreatedBy: r.IsDBNull(34) ? null : r.GetInt32(34),
+        CreatedByName: r.IsDBNull(35) ? null : r.GetString(35),
+        UpdatedBy: r.IsDBNull(36) ? null : r.GetInt32(36),
+        LinkedOrderId: r.IsDBNull(37) ? null : r.GetInt32(37),
+        LinkedOrderNumber: r.IsDBNull(38) ? null : r.GetString(38),
+        CreatedAt: r.GetFieldValue<DateTimeOffset>(39),
+        UpdatedAt: r.GetFieldValue<DateTimeOffset>(40));
 }

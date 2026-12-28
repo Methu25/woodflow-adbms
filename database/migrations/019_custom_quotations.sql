@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS public.custom_quotations (
     quotation_number VARCHAR(30) UNIQUE NOT NULL,
     customer_id INT NOT NULL REFERENCES public.customers(customer_id) ON DELETE RESTRICT,
     secondary_phone VARCHAR(20),
+    representative_name VARCHAR(100),
     customer_notes TEXT,
 
     furniture_category VARCHAR(50) NOT NULL
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS public.custom_quotations (
             'Chairs',
             'Other'
         )),
+    item_name VARCHAR(120) NOT NULL DEFAULT '',
     timber_type VARCHAR(50) NOT NULL
         CHECK (timber_type IN (
             'Teak',
@@ -99,7 +101,9 @@ CREATE TABLE IF NOT EXISTS public.custom_quotations (
 );
 
 ALTER TABLE public.custom_quotations
-    ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMP WITH TIME ZONE;
+    ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMP WITH TIME ZONE,
+    ADD COLUMN IF NOT EXISTS item_name VARCHAR(120) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS representative_name VARCHAR(100);
 
 -- 4. Future-ready 1-to-1 link from custom_orders -> custom_quotations (for Feature 2)
 ALTER TABLE public.custom_orders
@@ -278,7 +282,8 @@ END;
 $$;
 
 -- 9. Read View joining quotations with customers, creator, and optional converted order
-CREATE OR REPLACE VIEW public.vw_quotation_summary AS
+DROP VIEW IF EXISTS public.vw_quotation_summary;
+CREATE VIEW public.vw_quotation_summary AS
 SELECT
     q.quotation_id,
     q.quotation_number,
@@ -288,7 +293,9 @@ SELECT
     c.whatsapp_number,
     c.delivery_address,
     q.secondary_phone,
+    q.representative_name,
     q.furniture_category,
+    q.item_name,
     q.timber_type,
     q.furniture_description,
     q.quantity,

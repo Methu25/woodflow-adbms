@@ -62,6 +62,12 @@ BEGIN
         END IF;
 
     ELSIF TG_OP = 'UPDATE' THEN
+        -- Do not emit a duplicate "updated" notification when payment confirms/converts the order
+        -- (trg_order_deposits_owner_notify already records the payment notification).
+        IF OLD.quotation_status IS DISTINCT FROM 'CONVERTED' AND NEW.quotation_status = 'CONVERTED' THEN
+            RETURN NULL;
+        END IF;
+
         -- Ignore no-op updates
         IF OLD.quotation_status IS NOT DISTINCT FROM NEW.quotation_status
            AND OLD.quantity IS NOT DISTINCT FROM NEW.quantity

@@ -125,8 +125,10 @@ public sealed class CustomQuotationTests
             SecondaryPhone: "0711111111",
             WhatsappNumber: "0774581290",
             DeliveryAddress: "No 45, Pannipitiya Road, Kottawa",
+            RepresentativeName: "Ruwan (Broker)",
             CustomerNotes: "Call before delivery",
             FurnitureCategory: "Almari",
+            ItemName: "3-Door Teak Almari",
             TimberType: "Teak",
             FurnitureDescription: "3-Door Teak Almari with fitted mirror",
             Quantity: 1,
@@ -167,7 +169,7 @@ public sealed class CustomQuotationTests
             var id = _nextId++;
             var rec = new CustomQuotationRecord(
                 id, $"QT-20261228-{id:D4}", 1, model.CustomerName, model.PrimaryPhone, model.WhatsappNumber, model.DeliveryAddress,
-                model.SecondaryPhone, model.CustomerNotes, model.FurnitureCategory, model.TimberType, model.FurnitureDescription,
+                model.SecondaryPhone, model.RepresentativeName, model.CustomerNotes, model.FurnitureCategory, model.ItemName, model.TimberType, model.FurnitureDescription,
                 model.Quantity, model.DimensionsSpec, model.DesignNotes, null, null, null,
                 model.RawMoratuwaCost, model.DeliveryCost, model.FinishingCost, model.OtherCosts,
                 model.ProfitPercent, model.TaxPercent, model.DiscountPercent,

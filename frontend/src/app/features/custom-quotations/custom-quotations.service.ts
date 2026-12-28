@@ -53,8 +53,10 @@ export interface CustomQuotation {
   whatsappNumber: string | null;
   deliveryAddress: string | null;
   secondaryPhone: string | null;
+  representativeName: string | null;
   customerNotes: string | null;
   furnitureCategory: string;
+  itemName: string;
   timberType: string;
   furnitureDescription: string;
   quantity: number;
@@ -78,8 +80,10 @@ export interface SaveCustomQuotationRequest {
   secondaryPhone: string | null;
   whatsappNumber: string | null;
   deliveryAddress: string | null;
+  representativeName: string | null;
   customerNotes: string | null;
   furnitureCategory: string;
+  itemName: string;
   timberType: string;
   furnitureDescription: string;
   quantity: number;
@@ -104,6 +108,39 @@ export interface QuotationSummaryCounts {
   cancelledCount: number;
 }
 
+export interface CustomOrderPaymentReceipt {
+  depositId: number;
+  receiptNumber: string;
+  orderId: number;
+  orderNumber: string;
+  quotationId: number;
+  quotationNumber: string;
+  customerName: string;
+  customerPhone: string | null;
+  customerWhatsapp: string | null;
+  finalOrderTotal: number;
+  amountPaid: number;
+  remainingBalance: number;
+  paymentMethod: 'CASH' | 'CARD' | 'BANK_TRANSFER' | string;
+  paymentType: string;
+  paymentStatus: string;
+  orderStatus: string;
+  referenceNumber: string | null;
+  paymentDate: string;
+  recordedByUserId: number | null;
+  recordedByName: string;
+  hasProofImage: boolean;
+  proofFileName: string | null;
+  proofUrl: string | null;
+  linkedJobId: number | null;
+  linkedJobTicketNo: string | null;
+  linkedJobStage: string | null;
+  whatsappStatus: 'READY' | 'SENT' | 'FAILED' | 'UNAVAILABLE' | string;
+  whatsappShareUrl: string | null;
+  whatsappNotice: string | null;
+  wasDuplicate: boolean;
+}
+
 export interface QuotationWorkspaceContext {
   quotations: CustomQuotation[];
   summary: QuotationSummaryCounts;
@@ -116,7 +153,8 @@ export interface QuotationWorkspaceContext {
 export class CustomQuotationsService {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
-  private readonly url = `${inject(API_URL)}/quotations`;
+  private readonly apiBase = inject(API_URL);
+  private readonly url = `${this.apiBase}/quotations`;
 
   getWorkspace(status: string, search: string): Observable<QuotationWorkspaceContext> {
     let params = new HttpParams();
@@ -185,6 +223,47 @@ export class CustomQuotationsService {
   createCustomer(request: CreateQuotationCustomerRequest): Observable<QuotationCustomer> {
     return this.auth.refreshCsrf().pipe(
       switchMap(() => this.http.post<QuotationCustomer>(`${this.url}/customers`, request)),
+      timeout(15000),
+    );
+  }
+
+  payInFull(
+    quotationId: number,
+    amountPaid: number,
+    paymentMethod: 'CASH' | 'CARD' | 'BANK_TRANSFER',
+    paymentReceivedConfirmed: boolean,
+    referenceNumber: string | null,
+    idempotencyKey: string,
+    receiptFile: File | null,
+  ): Observable<CustomOrderPaymentReceipt> {
+    const form = new FormData();
+    form.append('amountPaid', String(amountPaid));
+    form.append('paymentMethod', paymentMethod);
+    form.append('paymentReceivedConfirmed', String(paymentReceivedConfirmed));
+    if (referenceNumber && referenceNumber.trim()) form.append('referenceNumber', referenceNumber.trim());
+    form.append('idempotencyKey', idempotencyKey);
+    if (receiptFile) form.append('receiptFile', receiptFile, receiptFile.name);
+
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() => this.http.post<CustomOrderPaymentReceipt>(`${this.url}/${quotationId}/pay-full`, form)),
+      timeout(30000),
+    );
+  }
+
+  getPaymentReceipt(quotationId: number): Observable<CustomOrderPaymentReceipt> {
+    return this.http.get<CustomOrderPaymentReceipt>(`${this.url}/${quotationId}/payment`).pipe(timeout(15000));
+  }
+
+  retryWhatsApp(depositId: number, markSent = false): Observable<CustomOrderPaymentReceipt> {
+    const params = new HttpParams().set('markSent', String(markSent));
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() =>
+        this.http.post<CustomOrderPaymentReceipt>(
+          `${this.apiBase}/custom-orders/receipts/${depositId}/whatsapp-retry`,
+          {},
+          { params },
+        ),
+      ),
       timeout(15000),
     );
   }

@@ -3,11 +3,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, ViewChild, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { PermissionsService } from '../../core/auth/permissions.service';
 import { UserFeedbackDialogComponent } from '../users/shared/user-feedback-dialog.component';
 import {
+  CustomOrderPaymentReceipt,
   CustomQuotation,
   CustomQuotationsService,
   QuotationDiscountSettings,
@@ -18,7 +20,7 @@ import {
 @Component({
   selector: 'app-custom-quotations',
   standalone: true,
-  imports: [CommonModule, FormsModule, UserFeedbackDialogComponent],
+  imports: [CommonModule, FormsModule, RouterLink, UserFeedbackDialogComponent],
   templateUrl: './custom-quotations.component.html',
   styleUrl: './custom-quotations.component.scss',
 })
@@ -57,11 +59,47 @@ export class CustomQuotationsComponent {
   readonly errorMessage = signal<string>('');
   readonly successMessage = signal<string>('');
 
-  // View state: list vs editor/detail drawer
+  // View state: list vs editor/detail vs full-payment vs confirmation receipt
   readonly showEditor = signal<boolean>(false);
+  readonly showPaymentScreen = signal<boolean>(false);
+  readonly showReceiptScreen = signal<boolean>(false);
   readonly editingId = signal<number | null>(null);
   readonly isEditMode = signal<boolean>(false);
   readonly selectedQuotation = signal<CustomQuotation | null>(null);
+
+  // Full-payment & persisted receipt state
+  readonly activeReceipt = signal<CustomOrderPaymentReceipt | null>(null);
+  readonly receiptLoading = signal<boolean>(false);
+  readonly paymentMethod = signal<'CASH' | 'CARD' | 'BANK_TRANSFER'>('CASH');
+  readonly selectedPaymentMode = signal<'ADVANCE' | 'CUSTOM' | 'FULL'>('ADVANCE');
+  readonly paymentAmountInput = signal<number>(0);
+  readonly paymentReference = signal<string>('');
+  readonly paymentConfirmed = signal<boolean>(false);
+  readonly paymentProofFile = signal<File | null>(null);
+  readonly paymentProofPreview = signal<string | null>(null);
+  readonly paymentSubmitting = signal<boolean>(false);
+  readonly paymentIdempotencyKey = signal<string>('');
+  readonly paymentNowLabel = signal<string>('');
+  readonly whatsappBusy = signal<boolean>(false);
+
+  readonly paymentAgreedTotal = computed(() =>
+    this.round2(this.num(this.selectedQuotation()?.pricing?.agreedPrice)),
+  );
+  readonly paymentMinAdvance = computed(() =>
+    this.round2(this.paymentAgreedTotal() / 3),
+  );
+  readonly paymentRemainingAfter = computed(() =>
+    this.round2(Math.max(0, this.paymentAgreedTotal() - this.num(this.paymentAmountInput()))),
+  );
+  readonly paymentAmountError = computed(() => {
+    const total = this.paymentAgreedTotal();
+    const min = this.paymentMinAdvance();
+    const amt = this.round2(this.num(this.paymentAmountInput()));
+    if (total <= 0) return 'Agreed total is missing.';
+    if (amt < min) return `Minimum mandatory ⅓ advance is ${this.formatLkr(min)}.`;
+    if (amt > total) return `Amount cannot exceed the agreed total (${this.formatLkr(total)}).`;
+    return '';
+  });
 
   // Owner pricing & discount policy modal
   readonly showDiscountModal = signal<boolean>(false);
@@ -75,8 +113,10 @@ export class CustomQuotationsComponent {
   readonly secondaryPhone = signal<string>('');
   readonly whatsappNumber = signal<string>('');
   readonly deliveryAddress = signal<string>('');
+  readonly representativeName = signal<string>('');
   readonly customerNotes = signal<string>('');
   readonly furnitureCategory = signal<string>('Almari');
+  readonly itemName = signal<string>('');
   readonly timberType = signal<string>('Teak');
   readonly furnitureDescription = signal<string>('');
   readonly quantity = signal<number>(1);
@@ -212,8 +252,10 @@ export class CustomQuotationsComponent {
     this.secondaryPhone.set('');
     this.whatsappNumber.set('');
     this.deliveryAddress.set('');
+    this.representativeName.set('');
     this.customerNotes.set('');
     this.furnitureCategory.set(this.categories()[0] ?? 'Almari');
+    this.itemName.set('');
     this.timberType.set(this.timberTypes()[0] ?? 'Teak');
     this.furnitureDescription.set('');
     this.quantity.set(1);
@@ -243,8 +285,10 @@ export class CustomQuotationsComponent {
     this.secondaryPhone.set(item.secondaryPhone ?? '');
     this.whatsappNumber.set(item.whatsappNumber ?? '');
     this.deliveryAddress.set(item.deliveryAddress ?? '');
+    this.representativeName.set(item.representativeName ?? '');
     this.customerNotes.set(item.customerNotes ?? '');
     this.furnitureCategory.set(item.furnitureCategory);
+    this.itemName.set(item.itemName || '');
     this.timberType.set(item.timberType);
     this.furnitureDescription.set(item.furnitureDescription);
     this.quantity.set(item.quantity);
@@ -263,7 +307,253 @@ export class CustomQuotationsComponent {
     this.clearPendingSketch();
     this.existingSketchUrl.set(item.sketchUrl);
     this.existingSketchName.set(item.sketchFileName);
+    this.showPaymentScreen.set(false);
+    this.showReceiptScreen.set(false);
+    this.activeReceipt.set(null);
     this.showEditor.set(true);
+
+    if (item.quotationStatus === 'CONVERTED') {
+      this.loadPersistedReceipt(item.quotationId);
+    }
+  }
+
+  loadPersistedReceipt(quotationId: number): void {
+    this.receiptLoading.set(true);
+    this.service
+      .getPaymentReceipt(quotationId)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.receiptLoading.set(false)),
+      )
+      .subscribe({
+        next: receipt => this.activeReceipt.set(receipt),
+        error: () => this.activeReceipt.set(null),
+      });
+  }
+
+  openFullPaymentFor(item: CustomQuotation, event?: Event): void {
+    event?.stopPropagation();
+    if (item.quotationStatus !== 'PRICE_AGREED' || !item.pricing.agreedPrice || item.pricing.agreedPrice <= 0) {
+      this.showError('Order Not Ready for Payment', 'Please finalize and save the agreed price first.');
+      return;
+    }
+    this.clearMessages();
+    this.selectedQuotation.set(item);
+    this.editingId.set(item.quotationId);
+    this.paymentMethod.set('CASH');
+    this.selectedPaymentMode.set('ADVANCE');
+    this.paymentAmountInput.set(this.round2(item.pricing.agreedPrice / 3));
+    this.paymentReference.set('');
+    this.paymentConfirmed.set(false);
+    this.clearPaymentProof();
+    this.paymentIdempotencyKey.set(this.generateIdempotencyKey(item.quotationId));
+    this.paymentNowLabel.set(new Date().toLocaleString());
+    this.showEditor.set(false);
+    this.showReceiptScreen.set(false);
+    this.showPaymentScreen.set(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  setPaymentToAdvance(): void {
+    this.selectedPaymentMode.set('ADVANCE');
+    this.paymentAmountInput.set(this.paymentMinAdvance());
+  }
+
+  setPaymentToFull(): void {
+    this.selectedPaymentMode.set('FULL');
+    this.paymentAmountInput.set(this.paymentAgreedTotal());
+  }
+
+  focusCustomAmount(input: HTMLInputElement): void {
+    this.selectedPaymentMode.set('CUSTOM');
+    input.focus();
+    input.select();
+  }
+
+  onPaymentAmountChange(val: number): void {
+    const amt = this.round2(this.num(val));
+    this.paymentAmountInput.set(amt);
+    if (amt === this.paymentAgreedTotal() && this.paymentAgreedTotal() > 0) {
+      this.selectedPaymentMode.set('FULL');
+    } else if (amt === this.paymentMinAdvance() && this.paymentMinAdvance() > 0) {
+      this.selectedPaymentMode.set('ADVANCE');
+    } else {
+      this.selectedPaymentMode.set('CUSTOM');
+    }
+  }
+
+  onPaymentProofSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      this.showError('Unsupported Receipt Image', 'Only PNG, JPG, and WEBP receipt images are allowed.');
+      input.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      this.showError('File Too Large', 'Payment receipt image must be 5 MB or smaller.');
+      input.value = '';
+      return;
+    }
+    this.clearPaymentProof();
+    this.paymentProofFile.set(file);
+    this.paymentProofPreview.set(URL.createObjectURL(file));
+  }
+
+  submitFullPayment(): void {
+    if (this.paymentSubmitting()) return;
+    const item = this.selectedQuotation();
+    if (!item || !item.pricing.agreedPrice || item.pricing.agreedPrice <= 0) {
+      this.showError('Invalid Order', 'Finalized agreed price is missing.');
+      return;
+    }
+    if (this.paymentAmountError()) {
+      this.showError('Invalid Payment Amount', this.paymentAmountError());
+      return;
+    }
+    if (!this.paymentConfirmed()) {
+      this.showError('Confirmation Required', 'Please confirm that Wimalasiri Furniture has received the payment before recording.');
+      return;
+    }
+    if (this.paymentMethod() === 'BANK_TRANSFER' && !this.paymentProofFile()) {
+      this.showError('Bank Receipt Required', 'Please upload the bank transfer receipt image (PNG, JPG, or WEBP) before submitting.');
+      return;
+    }
+
+    const amountToPay = this.round2(this.num(this.paymentAmountInput()));
+    this.paymentSubmitting.set(true);
+    this.service
+      .payInFull(
+        item.quotationId,
+        amountToPay,
+        this.paymentMethod(),
+        this.paymentConfirmed(),
+        this.paymentReference().trim() || null,
+        this.paymentIdempotencyKey(),
+        this.paymentProofFile(),
+      )
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.paymentSubmitting.set(false)),
+      )
+      .subscribe({
+        next: receipt => {
+          this.activeReceipt.set(receipt);
+          this.clearPaymentProof();
+          this.showPaymentScreen.set(false);
+          this.showEditor.set(false);
+          this.showReceiptScreen.set(true);
+          this.loadWorkspace();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          const isFull = receipt.remainingBalance <= 0;
+          void this.feedback.notify({
+            title: receipt.wasDuplicate
+              ? 'Payment Already Recorded'
+              : isFull
+                ? 'Full Payment Recorded & Order Confirmed'
+                : 'Advance Payment Recorded & Order Confirmed',
+            message: `Receipt ${receipt.receiptNumber} issued for order ${receipt.orderNumber} (${this.formatLkr(receipt.amountPaid)}). Remaining balance: ${this.formatLkr(receipt.remainingBalance)}.`,
+            detail: receipt.linkedJobTicketNo
+              ? `Workshop ticket ${receipt.linkedJobTicketNo} created and sent to Production Tracking.`
+              : undefined,
+          }, 'success');
+        },
+        error: err => {
+          this.showError('Payment Could Not Be Recorded', this.extractError(err, 'Unable to record full payment.'));
+        },
+      });
+  }
+
+  openReceiptScreen(receipt: CustomOrderPaymentReceipt): void {
+    this.activeReceipt.set(receipt);
+    this.showEditor.set(false);
+    this.showPaymentScreen.set(false);
+    this.showReceiptScreen.set(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  closePaymentAndReceipt(): void {
+    this.clearPaymentProof();
+    this.showPaymentScreen.set(false);
+    this.showReceiptScreen.set(false);
+  }
+
+  sendWhatsAppReceipt(receipt: CustomOrderPaymentReceipt): void {
+    if (!receipt.whatsappShareUrl) {
+      this.retryWhatsAppReceipt(receipt);
+      return;
+    }
+    window.open(receipt.whatsappShareUrl, '_blank', 'noopener,noreferrer');
+    this.whatsappBusy.set(true);
+    this.service
+      .retryWhatsApp(receipt.depositId, true)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.whatsappBusy.set(false)),
+      )
+      .subscribe({
+        next: updated => this.activeReceipt.set(updated),
+        error: () => {},
+      });
+  }
+
+  retryWhatsAppReceipt(receipt: CustomOrderPaymentReceipt): void {
+    this.whatsappBusy.set(true);
+    this.service
+      .retryWhatsApp(receipt.depositId, false)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.whatsappBusy.set(false)),
+      )
+      .subscribe({
+        next: updated => {
+          this.activeReceipt.set(updated);
+          void this.feedback.notify({
+            title: updated.whatsappStatus === 'READY' ? 'WhatsApp Receipt Ready' : 'WhatsApp Status Checked',
+            message: updated.whatsappNotice || `WhatsApp status: ${updated.whatsappStatus}.`,
+          }, updated.whatsappStatus === 'FAILED' ? 'error' : 'success');
+        },
+        error: () => {
+          void this.feedback.notify({
+            title: 'WhatsApp Retry Failed',
+            message: 'Your payment and order remain confirmed. Please try again or print the receipt.',
+          }, 'error');
+        },
+      });
+  }
+
+  printReceipt(): void {
+    window.print();
+  }
+
+  paymentMethodLabel(method: string): string {
+    switch (method) {
+      case 'CASH': return 'Cash';
+      case 'CARD': return 'Card';
+      case 'BANK_TRANSFER': return 'Bank Transfer';
+      default: return method;
+    }
+  }
+
+  stageLabel(stage: string | null | undefined): string {
+    if (!stage) return 'Pending Workshop';
+    return stage.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+  }
+
+  private clearPaymentProof(): void {
+    const preview = this.paymentProofPreview();
+    if (preview) URL.revokeObjectURL(preview);
+    this.paymentProofFile.set(null);
+    this.paymentProofPreview.set(null);
+  }
+
+  private generateIdempotencyKey(quotationId: number): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `wf-full-${quotationId}-${crypto.randomUUID()}`;
+    }
+    return `wf-full-${quotationId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   }
 
   openQuotationForEdit(item: CustomQuotation, event: Event): void {
@@ -291,8 +581,11 @@ export class CustomQuotationsComponent {
 
   closeEditor(): void {
     this.clearPendingSketch();
+    this.clearPaymentProof();
     this.isEditMode.set(false);
     this.showEditor.set(false);
+    this.showPaymentScreen.set(false);
+    this.showReceiptScreen.set(false);
   }
 
   applySuggestedAsAgreed(): void {
@@ -358,8 +651,10 @@ export class CustomQuotationsComponent {
       secondaryPhone: this.secondaryPhone().trim() || null,
       whatsappNumber: this.whatsappNumber().trim() || phone,
       deliveryAddress: this.deliveryAddress().trim() || null,
+      representativeName: this.representativeName().trim() || null,
       customerNotes: this.customerNotes().trim() || null,
       furnitureCategory: this.furnitureCategory(),
+      itemName: this.itemName().trim(),
       timberType: this.timberType(),
       furnitureDescription: this.furnitureDescription().trim(),
       quantity: Math.max(1, Math.floor(this.num(this.quantity()))),

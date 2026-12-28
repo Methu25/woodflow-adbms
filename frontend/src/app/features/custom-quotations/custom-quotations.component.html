@@ -1,4 +1,5 @@
 <section class="quotations-page">
+  @if (!showPaymentScreen() && !showReceiptScreen()) {
   <header class="page-heading">
     <div>
       <h1>Custom Orders</h1>
@@ -95,8 +96,9 @@
       </div>
     </aside>
   </div>
+  }
 
-  @if (!showEditor()) {
+  @if (!showEditor() && !showPaymentScreen() && !showReceiptScreen()) {
     <div class="panel">
       <div class="toolbar">
         <div class="status-pills" role="tablist" aria-label="Filter custom orders by status">
@@ -146,11 +148,20 @@
                 <span class="quote-no">{{ item.quotationNumber }}</span>
                 <span class="badge" [attr.data-status]="item.quotationStatus">{{ statusLabel(item.quotationStatus) }}</span>
               </div>
-              <h3>{{ item.furnitureCategory }} · {{ item.timberType }}</h3>
-              <p class="quote-desc">{{ item.furnitureDescription }}</p>
+              <h3 class="card-title-bold">
+                @if (item.itemName) {
+                  {{ item.furnitureCategory }} — {{ item.itemName }}
+                } @else {
+                  {{ item.furnitureCategory }}
+                }
+              </h3>
+              <p class="quote-desc">{{ item.timberType }} · {{ item.furnitureDescription }}</p>
               <div class="quote-meta">
                 <span><strong>Customer:</strong> {{ item.customerName }}</span>
                 <span><strong>Phone:</strong> {{ item.primaryPhone }}</span>
+                @if (item.representativeName) {
+                  <span><strong>Rep:</strong> {{ item.representativeName }}</span>
+                }
                 <span><strong>Qty:</strong> {{ item.quantity }}</span>
                 @if (item.hasSketch) {
                   <span class="sketch-tag">Sketch attached</span>
@@ -170,8 +181,11 @@
                 <small>Discount: {{ item.pricing.discountPercent }}% · Profit: {{ item.pricing.profitPercent }}%</small>
                 <div class="card-actions">
                   <button type="button" class="card-btn" (click)="openQuotation(item); $event.stopPropagation()">Order Details</button>
+                  @if (item.quotationStatus === 'PRICE_AGREED' && permissions.has('quotations.create')) {
+                    <button type="button" class="card-btn primary" (click)="openFullPaymentFor(item, $event)">Go to Payment</button>
+                  }
                   @if (isOwner() && item.quotationStatus !== 'CONVERTED') {
-                    <button type="button" class="card-btn primary" (click)="openQuotationForEdit(item, $event)">Edit Order</button>
+                    <button type="button" class="card-btn" (click)="openQuotationForEdit(item, $event)">Edit Order</button>
                   }
                 </div>
               </div>
@@ -180,7 +194,7 @@
         </div>
       }
     </div>
-  } @else {
+  } @else if (showEditor()) {
     <div class="editor-layout">
       <div class="panel editor-main">
         <div class="panel-heading">
@@ -207,7 +221,7 @@
         <div class="editor-body">
           @if (isConverted()) {
             <div class="banner banner-info">
-              This custom order is finalized under <strong>{{ selectedQuotation()?.linkedOrderNumber }}</strong> and is read-only.
+              This custom order is confirmed &amp; paid under <strong>{{ selectedQuotation()?.linkedOrderNumber }}</strong> and is read-only.
             </div>
           } @else if (editingId() && !isEditMode()) {
             <div class="banner banner-info">
@@ -215,6 +229,81 @@
                 This saved custom order is locked to prevent accidental changes. Click <strong>Edit Order</strong> above to modify price, quantity, or any detail.
               } @else {
                 This saved custom order is read-only. Only the <strong>Owner</strong> can edit a saved custom order.
+              }
+            </div>
+          }
+
+          <!-- Payment Action after Price Finalization (PRICE_AGREED) -->
+          @if (selectedQuotation()?.quotationStatus === 'PRICE_AGREED' && !isEditMode() && permissions.has('quotations.create')) {
+            <div class="payment-choice-box">
+              <div>
+                <p class="eyebrow">READY FOR PAYMENT</p>
+                <h3>Proceed to Payment</h3>
+                <p>
+                  Final agreed price is <strong>{{ formatLkr(selectedQuotation()?.pricing?.agreedPrice) }}</strong>.
+                  Record at least the mandatory <strong>⅓ advance</strong> (or more / full amount) to confirm the order, issue a receipt, and send it to production tracking with the remaining balance.
+                </p>
+              </div>
+              <div class="payment-choice-actions">
+                <button type="button" class="primary" (click)="openFullPaymentFor(selectedQuotation()!)">
+                  Go to Payment →
+                </button>
+              </div>
+            </div>
+          }
+
+          <!-- Persisted Payment & Receipts Section (CONVERTED / Confirmed Orders) -->
+          @if (isConverted()) {
+            <div class="receipt-summary-box">
+              <div class="panel-heading compact-head">
+                <div>
+                  <p class="eyebrow">PAYMENT &amp; RECEIPTS</p>
+                  <h3>Confirmed Payment &amp; Workshop Tracking</h3>
+                </div>
+                @if (activeReceipt(); as rec) {
+                  <button type="button" class="primary" (click)="openReceiptScreen(rec)">Open Full Receipt</button>
+                }
+              </div>
+              @if (receiptLoading()) {
+                <p class="hint" style="padding: 14px 18px;">Loading saved payment receipt…</p>
+              } @else {
+                @if (activeReceipt(); as rec) {
+                <div class="receipt-grid-info">
+                  <div><small>WoodFlow Receipt #</small><strong>{{ rec.receiptNumber }}</strong></div>
+                  <div><small>Confirmed Order #</small><strong>{{ rec.orderNumber }}</strong></div>
+                  <div><small>Amount Paid</small><strong>{{ formatLkr(rec.amountPaid) }}</strong></div>
+                  <div><small>Remaining Balance</small><strong class="paid-zero">{{ formatLkr(rec.remainingBalance) }}</strong></div>
+                  <div><small>Payment Method</small><strong>{{ paymentMethodLabel(rec.paymentMethod) }}</strong></div>
+                  <div><small>Recorded By</small><strong>{{ rec.recordedByName }}</strong></div>
+                  <div><small>Payment Date</small><strong>{{ rec.paymentDate | date:'medium' }}</strong></div>
+                  <div>
+                    <small>Workshop / Order Tracking</small>
+                    <strong>{{ rec.linkedJobTicketNo || 'Created' }} · {{ stageLabel(rec.linkedJobStage) }}</strong>
+                  </div>
+                </div>
+                <div class="receipt-inline-actions">
+                  @if (permissions.has('production.view')) {
+                    <a class="link-btn" routerLink="/production">View in Workshop Board →</a>
+                  }
+                  <span class="wa-pill" [attr.data-wa]="rec.whatsappStatus">WhatsApp: {{ rec.whatsappStatus }}</span>
+                  @if (rec.whatsappShareUrl) {
+                    <button type="button" (click)="sendWhatsAppReceipt(rec)" [disabled]="whatsappBusy()">Send Receipt via WhatsApp</button>
+                  }
+                  <button type="button" (click)="retryWhatsAppReceipt(rec)" [disabled]="whatsappBusy()">Retry WhatsApp</button>
+                </div>
+                @if (rec.hasProofImage && rec.proofUrl) {
+                  <div class="proof-preview-strip">
+                    <img [src]="rec.proofUrl" alt="Uploaded bank or card terminal receipt" />
+                    <div>
+                      <p class="eyebrow">UPLOADED PROOF OF PAYMENT (SEPARATE FROM WOODFLOW RECEIPT)</p>
+                      <p><strong>{{ rec.proofFileName }}</strong></p>
+                      <a [href]="rec.proofUrl" target="_blank" rel="noopener noreferrer">Open full image ↗</a>
+                    </div>
+                  </div>
+                }
+                } @else {
+                  <p class="hint" style="padding: 14px 18px;">Payment receipt record is unavailable.</p>
+                }
               }
             </div>
           }
@@ -248,15 +337,31 @@
               </label>
             </div>
 
-            <label class="field">
-              <span>Customer Notes</span>
-              <input type="text" [ngModel]="customerNotes()" (ngModelChange)="customerNotes.set($event)" placeholder="Delivery access or special customer preferences" />
-            </label>
+            <div class="grid-2">
+              <label class="field">
+                <span>Representative / Broker Name (Optional)</span>
+                <input type="text" maxlength="100" [ngModel]="representativeName()" (ngModelChange)="representativeName.set($event)" placeholder="Broker or representative who introduced the customer" />
+              </label>
+              <label class="field">
+                <span>Customer Notes</span>
+                <input type="text" [ngModel]="customerNotes()" (ngModelChange)="customerNotes.set($event)" placeholder="Delivery access or special customer preferences" />
+              </label>
+            </div>
           </fieldset>
 
           <!-- Section 2: Furniture Specifications -->
           <fieldset [disabled]="isReadOnly() || saving()">
             <legend>2. Furniture Specifications &amp; Sketch</legend>
+            <label class="field">
+              <span>Item Name (Optional — e.g., Study Table, Pantry Cupboard)</span>
+              <input
+                type="text"
+                maxlength="120"
+                [ngModel]="itemName()"
+                (ngModelChange)="itemName.set($event)"
+                placeholder="Leave blank to show category name only"
+              />
+            </label>
             <div class="grid-3">
               <label class="field">
                 <span>Furniture Category *</span>
@@ -444,13 +549,262 @@
             <strong>{{ formatLkr(agreedPrice()) }}</strong>
           </div>
           <div class="future-box">
-            <p class="eyebrow">NEXT FEATURE PREVIEW</p>
-            <p>Estimated ⅓ Advance Deposit: <strong>{{ formatLkr(previewMinDeposit()) }}</strong></p>
-            <small>Advance deposit collection, order confirmation, and workshop job creation will connect here in Feature 2.</small>
+            @if (isConverted() && activeReceipt(); as rec) {
+              <p class="eyebrow">PAYMENT SUMMARY</p>
+              <p>Amount Paid: <strong>{{ formatLkr(rec.amountPaid) }}</strong></p>
+              <p>Remaining Balance: <strong [class.paid-zero]="rec.remainingBalance <= 0">{{ formatLkr(rec.remainingBalance) }}</strong></p>
+              <small>
+                {{ rec.remainingBalance <= 0 ? 'Fully Paid' : 'Advance Paid' }} · Receipt {{ rec.receiptNumber }}
+                @if (rec.linkedJobTicketNo) { · Workshop {{ rec.linkedJobTicketNo }} }
+              </small>
+            } @else if (selectedQuotation()?.quotationStatus === 'PRICE_AGREED') {
+              <p class="eyebrow">MANDATORY ⅓ ADVANCE</p>
+              <p>Minimum Advance: <strong>{{ formatLkr(previewMinDeposit()) }}</strong></p>
+              <small>Record at least the ⅓ advance (or full amount) via Go to Payment to confirm and send to workshop.</small>
+            } @else {
+              <p class="eyebrow">MANDATORY ⅓ ADVANCE</p>
+              <p>Estimated ⅓ Advance: <strong>{{ formatLkr(previewMinDeposit()) }}</strong></p>
+              <small>Minimum advance required once the customer agrees to the final price.</small>
+            }
           </div>
         </div>
       </aside>
     </div>
+  }
+
+  @if (showPaymentScreen()) {
+    @if (selectedQuotation(); as payOrder) {
+    <div class="panel payment-panel">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">CUSTOM ORDER PAYMENT · MANDATORY ⅓ ADVANCE OR FULL PAYMENT</p>
+          <h2>Record Custom Order Payment</h2>
+        </div>
+        <button type="button" (click)="closePaymentAndReceipt()" [disabled]="paymentSubmitting()">← Back to Custom Orders</button>
+      </div>
+
+      <div class="payment-body">
+        <div class="payment-review-grid">
+          <div><small>Order / Quotation Ref</small><strong>{{ payOrder.quotationNumber }}</strong></div>
+          <div><small>Item</small><strong>{{ payOrder.itemName ? (payOrder.furnitureCategory + ' — ' + payOrder.itemName) : payOrder.furnitureCategory }} ({{ payOrder.timberType }})</strong></div>
+          <div><small>Customer Name</small><strong>{{ payOrder.customerName }}</strong></div>
+          <div><small>Final Agreed Total</small><strong>{{ formatLkr(paymentAgreedTotal()) }}</strong></div>
+          <div><small>Mandatory ⅓ Advance (Minimum)</small><strong class="pay-highlight">{{ formatLkr(paymentMinAdvance()) }}</strong></div>
+          <div><small>Remaining Balance After Payment</small><strong [class.paid-zero]="paymentRemainingAfter() === 0">{{ formatLkr(paymentRemainingAfter()) }}</strong></div>
+          <div><small>Recorded By (Logged-In)</small><strong>{{ auth.user()?.fullName }}</strong></div>
+          <div><small>Date &amp; Time</small><strong>{{ paymentNowLabel() }}</strong></div>
+        </div>
+
+        <div class="upload-box">
+          <p class="field-heading">Choose Payment Amount *</p>
+          <div class="method-cards">
+            <button
+              type="button"
+              class="method-btn"
+              [class.active]="selectedPaymentMode() === 'ADVANCE'"
+              (click)="setPaymentToAdvance()"
+            >
+              <strong>Mandatory ⅓ Advance</strong>
+              <small>{{ formatLkr(paymentMinAdvance()) }} (Remaining: {{ formatLkr(paymentAgreedTotal() - paymentMinAdvance()) }})</small>
+            </button>
+            <button
+              type="button"
+              class="method-btn"
+              [class.active]="selectedPaymentMode() === 'CUSTOM'"
+              (click)="focusCustomAmount(payAmtInput)"
+            >
+              <strong>Custom Amount (≥ ⅓)</strong>
+              <small>Type any amount from {{ formatLkr(paymentMinAdvance()) }} up to full total</small>
+            </button>
+            <button
+              type="button"
+              class="method-btn"
+              [class.active]="selectedPaymentMode() === 'FULL'"
+              (click)="setPaymentToFull()"
+            >
+              <strong>Full Amount (100%)</strong>
+              <small>{{ formatLkr(paymentAgreedTotal()) }} (Remaining: Rs. 0.00)</small>
+            </button>
+          </div>
+
+          <div class="field-row" style="margin-top: 6px;">
+            <label class="field grow">
+              <span>Amount Paying Now (LKR) * · Minimum ⅓ Advance: {{ formatLkr(paymentMinAdvance()) }}</span>
+              <input
+                #payAmtInput
+                type="number"
+                [min]="paymentMinAdvance()"
+                [max]="paymentAgreedTotal()"
+                step="500"
+                [ngModel]="paymentAmountInput()"
+                (ngModelChange)="onPaymentAmountChange(+$event)"
+              />
+              @if (paymentAmountError()) {
+                <small class="field-error">{{ paymentAmountError() }}</small>
+              } @else {
+                <small class="discount-help">
+                  Paying <b>{{ formatLkr(paymentAmountInput()) }}</b> now — remaining balance <b>{{ formatLkr(paymentRemainingAfter()) }}</b> is deducted automatically and sent to production tracking.
+                </small>
+              }
+            </label>
+            <button type="button" class="disabled-plan-btn" disabled title="Subsequent installment payments will be added in the next feature.">
+              Later Installments · Coming soon
+            </button>
+          </div>
+        </div>
+
+        <div class="method-section">
+          <p class="field-heading">Select Payment Method *</p>
+          <div class="method-cards">
+            <button type="button" class="method-btn" [class.active]="paymentMethod() === 'CASH'" (click)="paymentMethod.set('CASH')">
+              <strong>Cash</strong>
+              <small>No receipt upload required</small>
+            </button>
+            <button type="button" class="method-btn" [class.active]="paymentMethod() === 'CARD'" (click)="paymentMethod.set('CARD')">
+              <strong>Card</strong>
+              <small>Optional terminal slip image</small>
+            </button>
+            <button type="button" class="method-btn" [class.active]="paymentMethod() === 'BANK_TRANSFER'" (click)="paymentMethod.set('BANK_TRANSFER')">
+              <strong>Bank Transfer</strong>
+              <small>Bank receipt image required</small>
+            </button>
+          </div>
+        </div>
+
+        <label class="field">
+          <span>Payment Reference Number (Optional)</span>
+          <input
+            type="text"
+            maxlength="50"
+            [ngModel]="paymentReference()"
+            (ngModelChange)="paymentReference.set($event)"
+            placeholder="e.g., Bank slip reference or terminal approval code (never enter card numbers/CVV/PIN)"
+          />
+        </label>
+
+        @if (paymentMethod() === 'CASH') {
+          <div class="banner banner-info">No receipt upload is required for cash payments.</div>
+        } @else {
+          <div class="upload-box">
+            <label class="field">
+              <span>
+                @if (paymentMethod() === 'BANK_TRANSFER') {
+                  Upload Bank Payment Receipt Image * (Required · PNG, JPG, WEBP · max 5 MB)
+                } @else {
+                  Upload Card Terminal Receipt Image (Optional · PNG, JPG, WEBP · max 5 MB — do not enter card numbers, CVV, or PIN)
+                }
+              </span>
+              <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onPaymentProofSelected($event)" />
+            </label>
+            @if (paymentProofPreview()) {
+              <div class="sketch-preview">
+                <img [src]="paymentProofPreview()" alt="Payment receipt preview" />
+                <small>{{ paymentProofFile()?.name }}</small>
+              </div>
+            }
+          </div>
+        }
+
+        <label class="confirm-check">
+          <input type="checkbox" [ngModel]="paymentConfirmed()" (ngModelChange)="paymentConfirmed.set($event)" />
+          <span>
+            I confirm that Wimalasiri Furniture has received
+            <strong>{{ formatLkr(paymentAmountInput()) }}</strong> via
+            <strong>{{ paymentMethodLabel(paymentMethod()) }}</strong>
+            (Remaining balance: <strong>{{ formatLkr(paymentRemainingAfter()) }}</strong>).
+          </span>
+        </label>
+
+        <div class="form-actions">
+          <button type="button" (click)="closePaymentAndReceipt()" [disabled]="paymentSubmitting()">Cancel</button>
+          <button
+            type="button"
+            class="primary"
+            (click)="submitFullPayment()"
+            [disabled]="paymentSubmitting() || !paymentConfirmed() || !!paymentAmountError() || (paymentMethod() === 'BANK_TRANSFER' && !paymentProofFile())"
+          >
+            {{ paymentSubmitting() ? 'Recording Payment & Confirming Order…' : 'Confirm Payment & Send to Production' }}
+          </button>
+        </div>
+      </div>
+    </div>
+    }
+  }
+
+  @if (showReceiptScreen()) {
+    @if (activeReceipt(); as rec) {
+    <div class="receipt-screen">
+      <div class="panel official-receipt">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">WIMALASIRI FURNITURE · OFFICIAL PAYMENT RECEIPT</p>
+            <h2>Receipt {{ rec.receiptNumber }}</h2>
+          </div>
+          <div class="header-actions no-print">
+            <button type="button" (click)="printReceipt()">Print Receipt</button>
+            <button type="button" class="primary" (click)="closePaymentAndReceipt()">← Back to Custom Orders</button>
+          </div>
+        </div>
+
+        <div class="receipt-body">
+          <div class="receipt-status-strip">
+            <span class="badge" data-status="CONVERTED">
+              {{ rec.paymentStatus }} · {{ rec.remainingBalance <= 0 ? 'FULLY PAID' : 'ADVANCE PAID' }}
+            </span>
+            <span>Order Status: <strong>{{ rec.orderStatus }}</strong></span>
+            <span>Workshop Job: <strong>{{ rec.linkedJobTicketNo || 'Created' }} ({{ stageLabel(rec.linkedJobStage) }})</strong></span>
+          </div>
+
+          <div class="receipt-grid-info">
+            <div><small>Receipt Number</small><strong>{{ rec.receiptNumber }}</strong></div>
+            <div><small>Confirmed Order Reference</small><strong>{{ rec.orderNumber }}</strong></div>
+            <div><small>Customer Name</small><strong>{{ rec.customerName }}</strong></div>
+            <div><small>Final Order Total</small><strong>{{ formatLkr(rec.finalOrderTotal) }}</strong></div>
+            <div><small>Amount Paid</small><strong class="pay-highlight">{{ formatLkr(rec.amountPaid) }}</strong></div>
+            <div><small>Remaining Balance</small><strong class="paid-zero">{{ formatLkr(rec.remainingBalance) }}</strong></div>
+            <div><small>Payment Method</small><strong>{{ paymentMethodLabel(rec.paymentMethod) }}</strong></div>
+            <div><small>Payment Date &amp; Time</small><strong>{{ rec.paymentDate | date:'medium' }}</strong></div>
+            <div><small>Recorded By</small><strong>{{ rec.recordedByName }}</strong></div>
+            <div><small>Payment Status</small><strong>{{ rec.paymentStatus }}</strong></div>
+          </div>
+
+          <div class="whatsapp-box no-print">
+            <div>
+              <p class="eyebrow">WHATSAPP RECEIPT DELIVERY (MEMBER 10 BRIDGE)</p>
+              <p>Status: <span class="wa-pill" [attr.data-wa]="rec.whatsappStatus">{{ rec.whatsappStatus }}</span>
+                @if (rec.whatsappNotice) { · {{ rec.whatsappNotice }} }
+              </p>
+            </div>
+            <div class="header-actions">
+              @if (rec.whatsappShareUrl) {
+                <button type="button" class="primary" (click)="sendWhatsAppReceipt(rec)" [disabled]="whatsappBusy()">
+                  Send Receipt via WhatsApp
+                </button>
+              }
+              <button type="button" (click)="retryWhatsAppReceipt(rec)" [disabled]="whatsappBusy()">
+                Retry WhatsApp
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      @if (rec.hasProofImage && rec.proofUrl) {
+        <div class="panel proof-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">UPLOADED PROOF OF PAYMENT</p>
+              <h3>{{ paymentMethodLabel(rec.paymentMethod) }} Receipt Image ({{ rec.proofFileName }})</h3>
+            </div>
+            <a class="link-btn" [href]="rec.proofUrl" target="_blank" rel="noopener noreferrer">Open Full Size ↗</a>
+          </div>
+          <div class="proof-image-wrap">
+            <img [src]="rec.proofUrl" alt="Uploaded bank or card terminal receipt" />
+          </div>
+        </div>
+      }
+    </div>
+    }
   }
 
   @if (showDiscountModal() && isOwner()) {

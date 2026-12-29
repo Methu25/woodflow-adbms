@@ -16,6 +16,14 @@ export const routes: Routes = [
     loadComponent: () => import('./layouts/shell/shell.component').then(m => m.ShellComponent),
     children: [
       {
+        path: 'users/notifications', title: 'Notifications | WoodFlow', canActivate: [ownerGuard],
+        loadComponent: () => import('./features/notifications/notifications.component').then(m => m.OwnerNotificationsComponent),
+      },
+      {
+        path: 'users/audit-logs', title: 'Audit Logs | WoodFlow', canActivate: [ownerGuard],
+        loadComponent: () => import('./features/audit-logs/audit-logs.component').then(m => m.AuditLogsComponent),
+      },
+      {
         path: 'users/password-recovery', title: 'Password Reset Requests | WoodFlow', canActivate: [ownerGuard],
         loadComponent: () => import('./features/password-recovery/recovery-inbox.component').then(m => m.RecoveryInboxComponent),
       },
@@ -40,6 +48,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard], data: { permission: 'dashboard.view' },
         title: 'Dashboard | WoodFlow',
         loadComponent: () => import('./features/dashboard/dashboard.component').then(m => m.DashboardComponent),
+      },
+      {
+        path: 'production',
+        canActivate: [permissionGuard], data: { permission: 'production.view' },
+        title: 'Workshop Carpentry & Framework | WoodFlow',
+        loadComponent: () => import('./features/production/production.component').then(m => m.ProductionComponent),
       },
       {
         path: 'inventory/add',
@@ -96,6 +110,18 @@ export const routes: Routes = [
         loadComponent: () => import('./features/raw-materials/material-master-editor/material-master-editor.component').then(m => m.MaterialMasterEditorComponent),
       },
       {
+        path: 'inventory/raw-materials/grn',
+        canActivate: [permissionGuard], data: { permission: 'inventory.view' },
+        title: 'Restock GRN | WoodFlow',
+        loadComponent: () => import('./features/raw-materials/restock-grn/restock-grn.component').then(m => m.RestockGrnComponent),
+      },
+      {
+        path: 'inventory/suppliers',
+        canActivate: [permissionGuard], data: { permission: 'inventory.view' },
+        title: 'Approved Suppliers Directory | WoodFlow',
+        loadComponent: () => import('./features/raw-materials/supplier-directory/supplier-directory.component').then(m => m.SupplierDirectoryComponent),
+      },
+      {
         path: 'inventory/alerts',
         canActivate: [permissionGuard], data: { permission: 'inventory.view' },
         title: 'Low-Stock Alerts & POS Trigger Monitor | WoodFlow',
@@ -118,6 +144,18 @@ export const routes: Routes = [
         canActivate: [permissionGuard], data: { permission: 'sales.view' },
         title: 'Till Closing | WoodFlow',
         loadComponent: () => import('./features/pos/till-closing.component').then(m => m.TillClosingComponent),
+      },
+      {
+        path: 'quotations',
+        canActivate: [permissionGuard], data: { permission: 'quotations.view' },
+        title: 'Custom Orders | WoodFlow',
+        loadComponent: () => import('./features/custom-quotations/custom-quotations.component').then(m => m.CustomQuotationsComponent),
+      },
+      {
+        path: 'custom-orders',
+        canActivate: [permissionGuard], data: { permission: 'quotations.view' },
+        title: 'Custom Orders | WoodFlow',
+        loadComponent: () => import('./features/custom-quotations/custom-quotations.component').then(m => m.CustomQuotationsComponent),
       },
       {
         path: 'pos',

@@ -512,6 +512,7 @@ public sealed class EmployeeAdvanceRepository(Database database) : IEmployeeAdva
         await using var connection = await database.OpenAsync(ct);
         await EnsureExtendedSchemaAsync(connection, ct);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await FinancialAuditContext.SetAsync(connection, transaction, actorId, ct);
 
         await using var checkCmd = new NpgsqlCommand(
             "SELECT EXISTS(SELECT 1 FROM public.employees WHERE employee_id = @id)",
@@ -564,6 +565,7 @@ public sealed class EmployeeAdvanceRepository(Database database) : IEmployeeAdva
         await using var connection = await database.OpenAsync(ct);
         await EnsureExtendedSchemaAsync(connection, ct);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await FinancialAuditContext.SetAsync(connection, transaction, actorId, ct);
 
         await using (var dupCmd = new NpgsqlCommand(
             "SELECT EXISTS(SELECT 1 FROM public.worker_advances WHERE lower(voucher_reference) = lower(@voucher))",

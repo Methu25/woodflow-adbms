@@ -1,0 +1,56 @@
+<a routerLink="/users">Users &amp; Roles</a>
+<h1>Audit Logs</h1>
+<form [formGroup]="filters" (ngSubmit)="apply()">
+  <label>Action<input formControlName="action" placeholder="e.g. UPDATE" maxlength="50"></label>
+  <label>Entity<input formControlName="entity" placeholder="e.g. users" maxlength="50"></label>
+  <label>Actor name<input formControlName="actor" maxlength="100" [readOnly]="filters.controls.unattributed.value"></label>
+  <label>From (UTC)<input type="date" formControlName="from"></label>
+  <label>Through (UTC)<input type="date" formControlName="to"></label>
+  <label class="check"><input type="checkbox" formControlName="unattributed"> System / unattributed only</label>
+  <button type="submit">Apply filters</button>
+</form>
+@if (loading()) { <p role="status">Loading audit logs…</p> }
+@else if (error()) { <p role="alert">{{error()}} <button (click)="load(page())">Retry</button></p> }
+@else {
+  @if (rows().length) {
+    <div class="scroll"><table><caption>Recorded events</caption>
+      <thead><tr><th>Timestamp</th><th>Actor</th><th>Action</th><th>Entity</th><th>Record ID</th><th>Details</th></tr></thead>
+      <tbody>@for (row of rows(); track row.logId) {
+        <tr><td>{{ timestamp(row.createdAt) }}</td>
+        <td>{{ actor(row) }}</td>
+        <td>{{row.action}}</td><td>{{row.entity}}</td><td>{{row.recordId ?? 'Not recorded'}}</td>
+        <td><button #opener type="button" aria-haspopup="dialog" (click)="view(row, opener)" [attr.aria-label]="'View event ' + row.logId">View</button></td></tr>
+      }</tbody></table></div>
+  } @else { <p role="status">No events match these filters.</p> }
+  <nav aria-label="Audit pages"><button [disabled]="page() === 1" (click)="load(page()-1)">Previous</button>
+    Page {{page()}} <button [disabled]="!hasNext()" (click)="load(page()+1)">Next</button></nav>
+}
+<dialog #details aria-labelledby="audit-detail-title" (close)="releaseDialog()" (click)="backdropClick($event)">
+  <header class="dialog-heading">
+    <h2 id="audit-detail-title">Event details</h2>
+    <button type="button" autofocus aria-label="Close event details" (click)="details.close()">&times;</button>
+  </header>
+  @if (selected(); as row) {
+    <div class="dialog-content">
+      <dl class="metadata">
+        <div><dt>Action</dt><dd>{{row.action}}</dd></div>
+        <div><dt>Event ID</dt><dd>{{row.logId}}</dd></div>
+        <div><dt>Actor</dt><dd>{{actor(row)}}</dd></div>
+        <div><dt>Timestamp</dt><dd>{{timestamp(row.createdAt)}}</dd></div>
+        <div><dt>Affected entity</dt><dd>{{row.entity}}</dd></div>
+        <div><dt>Record ID</dt><dd>{{row.recordId ?? 'Not recorded'}}</dd></div>
+      </dl>
+      @if (fields().length) {
+        <table class="changes">
+          <caption>Recorded values</caption>
+          <thead><tr><th scope="col">Field</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+          <tbody>@for (key of fields(); track key) {
+            <tr><th scope="row">{{fieldLabel(key)}}</th>
+              <td>{{row.before?.[key] ?? 'Not recorded'}}</td>
+              <td>{{row.after?.[key] ?? 'Not recorded'}}</td></tr>
+          }</tbody>
+        </table>
+      } @else { <p>No recorded values.</p> }
+    </div>
+  }
+</dialog>

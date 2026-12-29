@@ -1,0 +1,1340 @@
+<section class="production-page">
+  <!-- Shared WoodFlow Figma Top Header Bar -->
+  <header class="top-utility-bar">
+    <div class="global-search-box">
+      <svg class="search-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="7" cy="7" r="5.25" stroke="#68839E" stroke-width="1.6" />
+        <path d="M11 11L14.2 14.2" stroke="#68839E" stroke-width="1.6" stroke-linecap="round" />
+      </svg>
+      <input
+        type="search"
+        [ngModel]="searchQuery()"
+        (ngModelChange)="searchQuery.set($event)"
+        placeholder="Search production orders, parts, drawings..."
+        aria-label="Search production orders"
+      />
+      <span class="kbd-shortcut" aria-hidden="true">Ctrl+K</span>
+    </div>
+
+    <div class="utility-right">
+      <div class="date-location-chip">
+        <svg class="calendar-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="2" y="3" width="12" height="11" rx="2" stroke="#1685C5" stroke-width="1.4" />
+          <path d="M2 6.5H14M5 1.8V3.8M11 1.8V3.8" stroke="#1685C5" stroke-width="1.4" stroke-linecap="round" />
+        </svg>
+        <div>
+          <p class="date-label">Fri, 20 Nov 2026</p>
+          <p class="showroom-sub">07:30 AM · Shift 1 active</p>
+        </div>
+      </div>
+
+      <div class="notification-bell" title="Workshop Alerts (2 Overdue Jobs)" (click)="switchTab('board')">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 2.2C5.9 2.2 4.2 3.9 4.2 6V9.2L2.9 10.8V11.6H13.1V10.8L11.8 9.2V6C11.8 3.9 10.1 2.2 8 2.2Z" stroke="#073763" stroke-width="1.4" />
+          <path d="M6.5 12.6C6.7 13.4 7.3 13.9 8 13.9C8.7 13.9 9.3 13.4 9.5 12.6" stroke="#073763" stroke-width="1.4" stroke-linecap="round" />
+        </svg>
+        <span class="bell-badge">2</span>
+      </div>
+
+      <span class="vertical-divider" aria-hidden="true"></span>
+
+      <div class="profile-chip">
+        <div class="profile-meta">
+          <p class="profile-name">P Kukarakshan</p>
+          <p class="profile-role">Carpenter Supervisor</p>
+        </div>
+        <div class="profile-avatar" aria-hidden="true">PK</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Module Sub-Navigation Bar matching Inventory Design -->
+  <nav class="module-subnav" aria-label="Production navigation">
+    @for (tab of navTabs; track tab.id) {
+      <button
+        type="button"
+        class="subnav-tab"
+        [class.active-tab]="activeTab() === tab.id"
+        (click)="switchTab(tab.id)"
+      >
+        {{ tab.label }}
+      </button>
+    }
+  </nav>
+
+  <!-- Notification Messages -->
+  @if (errorMessage()) {
+    <div class="alerts-notice error-notice" role="alert">
+      <span>⚠️ {{ errorMessage() }}</span>
+      <button class="close-notice" (click)="errorMessage.set('')">✕</button>
+    </div>
+  }
+  @if (successMessage()) {
+    <div class="alerts-notice" role="alert">
+      <span>✓ {{ successMessage() }}</span>
+      <button class="close-notice" (click)="successMessage.set('')">✕</button>
+    </div>
+  }
+
+  <!-- ========================================================================= -->
+  <!-- SCREEN 01: WORKSHOP PRODUCTION BOARD (FIGMA SCREEN 1) -->
+  <!-- ========================================================================= -->
+  @if (activeTab() === 'board') {
+    <div class="screen-content">
+      <div class="page-title-row">
+        <div>
+          <h1 class="page-main-heading">Workshop Production</h1>
+          <p class="page-sub-heading">Carpentry & production · Stages 1–2 · Kottawa workshop</p>
+        </div>
+        <div class="title-right-actions">
+          <button class="btn-all-carpenters" (click)="openCreateModal()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            + New Production Ticket
+          </button>
+        </div>
+      </div>
+
+      <!-- Top 3 KPI Summary Cards matching Screen 1 -->
+      <div class="board-kpi-grid">
+        <div class="figma-kpi-card">
+          <div class="kpi-icon-square blue">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          </div>
+          <div>
+            <span class="kpi-micro-title">Jobs in Stage</span>
+            <div class="kpi-large-number">6 <span class="kpi-unit">Stages 1–2 · active today</span></div>
+          </div>
+        </div>
+
+        <div class="figma-kpi-card">
+          <div class="kpi-icon-square red">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </div>
+          <div>
+            <span class="kpi-micro-title">Overdue Jobs</span>
+            <div class="kpi-large-number red-text">2 <span class="kpi-unit">Need attention today</span></div>
+          </div>
+        </div>
+
+        <div class="figma-kpi-card capacity-card">
+          <div class="capacity-header">
+            <span class="kpi-micro-title">Workshop Capacity</span>
+            <span class="capacity-percent">75% utilised</span>
+          </div>
+          <div class="capacity-progress-bar">
+            <div class="capacity-fill" style="width: 75%"></div>
+          </div>
+          <div class="capacity-footer">
+            <span>6 of 8 job slots filled</span>
+            <span class="carpenter-limit">5 of 6 carpenters assigned · <strong>Limit 90%</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2-Column Board (Design Sign-off vs Timber Framing) -->
+      <div class="columns-grid-2">
+        <!-- Column 1: Design Sign-off (Stage 1) -->
+        <div class="stage-column-wrapper">
+          <div class="stage-column-header">
+            <div>
+              <h3>Design Sign-off</h3>
+              <p>Stage 1 · Carpentry</p>
+            </div>
+            <span class="stage-count-bubble">{{ designJobs.length }}</span>
+          </div>
+
+          <div class="job-cards-stack">
+            @for (job of designJobs; track job.jobTicketNo) {
+              <div
+                class="figma-job-card"
+                [class.alert-border]="job.priority === 'URGENT'"
+                (click)="selectJob(job); switchTab('design')"
+              >
+                <div class="job-card-top">
+                  <span class="order-code">{{ job.jobTicketNo }}</span>
+                  @if (job.priority === 'URGENT') {
+                    <span class="status-pill-overdue">● Overdue 1 day</span>
+                  } @else if (job.priority === 'HIGH') {
+                    <span class="status-pill-due">● Due in 2 days</span>
+                  } @else {
+                    <span class="status-pill-green">● Due in 5 days</span>
+                  }
+                </div>
+                <div class="job-card-main">
+                  <div class="furniture-thumb" [class.has-img]="!!getProductImage(job)">
+                    @if (getProductImage(job)) {
+                      <img [src]="getProductImage(job)" [alt]="job.furnitureType" class="card-product-img" />
+                    } @else {
+                      {{ getFurnitureIcon(job.furnitureType) }}
+                    }
+                  </div>
+                  <div class="furniture-details">
+                    <h4>{{ job.customerName || 'Walk-in Customer' }}</h4>
+                    <p class="item-name">{{ job.furnitureType }}</p>
+                    <p class="step-sub">Stage: Stage 1 · 2 of 6 steps</p>
+                  </div>
+                </div>
+                <div class="job-card-footer">
+                  <div class="carpenter-chip">
+                    <span class="avatar-circle">{{ (job.leadCarpenterName || 'R')[0] }}</span>
+                    <span>{{ job.leadCarpenterName || 'Ruwan J.' }} · Carpenter</span>
+                  </div>
+                  <div class="due-date-label">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    Due 22 Nov
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+
+        <!-- Column 2: Timber Framing (Stage 2) -->
+        <div class="stage-column-wrapper">
+          <div class="stage-column-header">
+            <div>
+              <h3>Timber Framing</h3>
+              <p>Stage 2 · Carpentry</p>
+            </div>
+            <span class="stage-count-bubble">{{ framingJobs.length }}</span>
+          </div>
+
+          <div class="job-cards-stack">
+            @for (job of framingJobs; track job.jobTicketNo) {
+              <div
+                class="figma-job-card"
+                [class.alert-border]="job.priority === 'URGENT'"
+                (click)="selectJob(job); switchTab('checklist')"
+              >
+                <div class="job-card-top">
+                  <span class="order-code">{{ job.jobTicketNo }}</span>
+                  @if (job.priority === 'URGENT') {
+                    <span class="status-pill-overdue">● Overdue today</span>
+                  } @else if (job.priority === 'HIGH') {
+                    <span class="status-pill-due">● Due in 4 days</span>
+                  } @else {
+                    <span class="status-pill-green">● Due in 7 days</span>
+                  }
+                </div>
+                <div class="job-card-main">
+                  <div class="furniture-thumb" [class.has-img]="!!getProductImage(job)">
+                    @if (getProductImage(job)) {
+                      <img [src]="getProductImage(job)" [alt]="job.furnitureType" class="card-product-img" />
+                    } @else {
+                      {{ getFurnitureIcon(job.furnitureType) }}
+                    }
+                  </div>
+                  <div class="furniture-details">
+                    <h4>{{ job.customerName || 'Walk-in Customer' }}</h4>
+                    <p class="item-name">{{ job.furnitureType }}</p>
+                    <p class="step-sub">Stage: Stage 2 · 2 of 6 steps</p>
+                  </div>
+                </div>
+                <div class="job-card-footer">
+                  <div class="carpenter-chip">
+                    <span class="avatar-circle">{{ (job.leadCarpenterName || 'K')[0] }}</span>
+                    <span>{{ job.leadCarpenterName || 'Kasun P.' }} · Carpenter</span>
+                  </div>
+                  <div class="due-date-label">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    Due 24 Nov
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================================================= -->
+      <!-- NEW SECTION: ALL PRODUCTION ORDERS & PRODUCT MANAGEMENT -->
+      <!-- Placed under the Design and Timber Framing columns on the Dashboard -->
+      <!-- ========================================================================= -->
+      <div class="all-orders-card">
+        <div class="orders-section-header">
+          <div>
+            <h2 class="orders-title">All Production Orders & Product Management</h2>
+            <p class="orders-subtitle">Review all active factory orders, update product specifications, or upload & remove real product imagery.</p>
+          </div>
+        </div>
+
+        <div class="orders-table-wrapper">
+          <table class="all-orders-table">
+            <thead>
+              <tr>
+                <th style="width: 80px;">PHOTO</th>
+                <th>TICKET / ORDER</th>
+                <th>FURNITURE ITEM</th>
+                <th>CUSTOMER</th>
+                <th>TIMBER</th>
+                <th>STAGE & STATUS</th>
+                <th>PRIORITY</th>
+                <th style="text-align: right;">ACTIONS</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (job of jobs(); track job.jobTicketNo) {
+                <tr>
+                  <td>
+                    <div class="thumb-cell-wrapper">
+                      @if (getProductImage(job)) {
+                        <img [src]="getProductImage(job)" class="prod-table-thumb" [alt]="job.furnitureType" />
+                        <button type="button" class="thumb-remove-btn" title="Remove photo" (click)="removeJobImageDirectly(job, $event)">✕</button>
+                      } @else {
+                        <label class="thumb-upload-placeholder" title="Click to add photo">
+                          <input type="file" accept="image/*" style="display: none;" (change)="onDirectImageUpload($event, job)" />
+                          <span>+ Photo</span>
+                        </label>
+                      }
+                    </div>
+                  </td>
+                  <td>
+                    <strong class="ticket-link" (click)="selectJob(job); switchTab(job.currentStage === 'DESIGN_APPROVAL' ? 'design' : 'checklist')">
+                      {{ job.jobTicketNo }}
+                    </strong>
+                  </td>
+                  <td>
+                    <div class="item-name-cell">
+                      <strong>{{ job.furnitureType }}</strong>
+                      <span class="dim-sub">{{ job.dimensionsSpec }}</span>
+                    </div>
+                  </td>
+                  <td>{{ job.customerName }}</td>
+                  <td>
+                    <span class="timber-pill">{{ job.timberType }}</span>
+                  </td>
+                  <td>
+                    <span class="status-tag" [ngClass]="{
+                      'status-in-stock': job.currentStage !== 'DESIGN_APPROVAL',
+                      'status-short': job.currentStage === 'DESIGN_APPROVAL'
+                    }">
+                      ● {{ getCurrentStageTitle(job.currentStage) }}
+                    </span>
+                  </td>
+                  <td>
+                    <span class="priority-pill" [class.urgent]="job.priority === 'URGENT'" [class.high]="job.priority === 'HIGH'">
+                      {{ job.priority }}
+                    </span>
+                  </td>
+                  <td style="text-align: right;">
+                    <div class="row-actions-group">
+                      <button class="btn-action-edit" (click)="openEditModal(job)" title="Edit product specifications and photo">
+                        ✏️ Edit Details
+                      </button>
+                      <button class="btn-action-view" (click)="selectJob(job); switchTab(job.currentStage === 'DESIGN_APPROVAL' ? 'design' : 'checklist')" title="Open workflow page">
+                        Open &rarr;
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================================= -->
+  <!-- SCREEN 02: TIMBER FRAMING CHECKLIST (FIGMA SCREEN 2) -->
+  <!-- ========================================================================= -->
+  @if (activeTab() === 'checklist') {
+    <div class="screen-content">
+      <!-- Universal Product Switcher Bar with Styled Dropdown -->
+      <div class="product-selector-card">
+        <div class="selector-field">
+          <label>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+            Select Production Order / Product:
+          </label>
+          <div class="custom-dropdown-container">
+            <button
+              type="button"
+              class="custom-dropdown-trigger"
+              [class.open]="isProductDropdownOpen()"
+              (click)="toggleProductDropdown($event)"
+              aria-haspopup="listbox"
+              [attr.aria-expanded]="isProductDropdownOpen()"
+            >
+              <span class="trigger-label">
+                <strong>{{ selectedJob()?.jobTicketNo }}</strong> · {{ selectedJob()?.furnitureType }} 
+                <span class="cust-name">({{ selectedJob()?.customerName }})</span>
+                <span class="stage-tag">[{{ selectedJob()?.currentStage === 'DESIGN_APPROVAL' ? 'Stage 1: Design' : (selectedJob()?.currentStage === 'TIMBER_CUTTING_FRAMEWORK' ? 'Stage 2: Framing' : 'Stage 3: Completed') }}]</span>
+              </span>
+              <svg class="dropdown-chevron" [class.rotated]="isProductDropdownOpen()" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+
+            @if (isProductDropdownOpen()) {
+              <div class="custom-dropdown-menu" role="listbox">
+                @for (j of jobs(); track j.jobTicketNo) {
+                  <div
+                    class="custom-dropdown-item"
+                    role="option"
+                    [class.active]="j.jobTicketNo === selectedJob()?.jobTicketNo"
+                    [attr.aria-selected]="j.jobTicketNo === selectedJob()?.jobTicketNo"
+                    (click)="chooseJob(j.jobTicketNo, $event)"
+                  >
+                    <div class="item-text-group">
+                      <strong class="item-code">{{ j.jobTicketNo }}</strong>
+                      <span class="item-name">· {{ j.furnitureType }}</span>
+                      <span class="item-sub">({{ j.customerName }})</span>
+                    </div>
+                    <div class="item-badge-group">
+                      <span class="item-stage-pill" [class.stage-design]="j.currentStage === 'DESIGN_APPROVAL'">
+                        {{ j.currentStage === 'DESIGN_APPROVAL' ? 'Stage 1: Design' : (j.currentStage === 'TIMBER_CUTTING_FRAMEWORK' ? 'Stage 2: Framing' : 'Stage 3') }}
+                      </span>
+                      @if (j.jobTicketNo === selectedJob()?.jobTicketNo) {
+                        <span class="active-check-icon">✓</span>
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        </div>
+        <div class="selector-badges">
+          <span class="badge-pill">Timber: <strong>{{ selectedJob()?.timberType || 'Teak' }}</strong></span>
+          <span class="badge-pill">Customer: <strong>{{ selectedJob()?.customerName || 'Customer' }}</strong></span>
+          <span class="badge-pill">Priority: <strong>{{ selectedJob()?.priority || 'NORMAL' }}</strong></span>
+          <span class="badge-pill stage">Stage: <strong>{{ getCurrentStageTitle(selectedJob()?.currentStage) }}</strong></span>
+        </div>
+      </div>
+
+      <div class="page-title-row">
+        <div>
+          <h1 class="page-main-heading">Timber Framing Checklist</h1>
+          <p class="page-sub-heading">{{ selectedJob()?.jobTicketNo }} · {{ selectedJob()?.furnitureType }} · Stage 2 of 6</p>
+        </div>
+        <div class="title-right-actions">
+          <span class="status-pill-in-progress">
+            ● In progress · {{ sizingDoneCount() + assemblyDoneCount() }} / {{ sizingChecks().length + assemblyChecks().length }} tasks
+          </span>
+        </div>
+      </div>
+
+      <!-- 6-Stage Progress Stepper matching Screen 2 -->
+      <div class="stepper-bar-card">
+        <div class="stepper-item completed">
+          <div class="step-circle">✓</div>
+          <span class="step-label">Design Sign-off</span>
+        </div>
+        <div class="step-connector active"></div>
+
+        <div class="stepper-item" [class.active]="selectedJob()?.currentStage === 'TIMBER_CUTTING_FRAMEWORK'" [class.completed]="selectedJob()?.currentStage !== 'TIMBER_CUTTING_FRAMEWORK' && selectedJob()?.currentStage !== 'DESIGN_APPROVAL'">
+          <div class="step-circle">{{ selectedJob()?.currentStage !== 'TIMBER_CUTTING_FRAMEWORK' && selectedJob()?.currentStage !== 'DESIGN_APPROVAL' ? '✓' : '2' }}</div>
+          <span class="step-label">Timber Framing</span>
+        </div>
+        <div class="step-connector" [class.active]="selectedJob()?.currentStage !== 'TIMBER_CUTTING_FRAMEWORK' && selectedJob()?.currentStage !== 'DESIGN_APPROVAL'"></div>
+
+        <div class="stepper-item" [class.active]="selectedJob()?.currentStage === 'CUSHIONING_UPHOLSTERY'">
+          <div class="step-circle">3</div>
+          <span class="step-label">Carving</span>
+        </div>
+        <div class="step-connector"></div>
+
+        <div class="stepper-item">
+          <div class="step-circle">4</div>
+          <span class="step-label">Polish</span>
+        </div>
+        <div class="step-connector"></div>
+
+        <div class="stepper-item">
+          <div class="step-circle">5</div>
+          <span class="step-label">Quality Check</span>
+        </div>
+        <div class="step-connector"></div>
+
+        <div class="stepper-item">
+          <div class="step-circle">6</div>
+          <span class="step-label">Ready</span>
+        </div>
+      </div>
+
+      <!-- 2 Column Layout for Checklists vs Materials Used -->
+      <div class="checklist-grid-2">
+        <!-- Left: Sizing & Assembly Checklist Boxes -->
+        <div class="left-checklists-stack">
+          <!-- Timber Sizing Checklist -->
+          <div class="white-box">
+            <div class="box-header-row">
+              <h3>Timber Sizing Checklist</h3>
+              <span class="fraction-badge">{{ sizingDoneCount() }}/{{ sizingChecks().length }}</span>
+            </div>
+            <div class="checklist-items-list">
+              @for (item of sizingChecks(); track item.label; let i = $index) {
+                <div class="custom-checkbox-row" (click)="toggleSizingCheck(i)">
+                  <input
+                    type="checkbox"
+                    [checked]="item.checked"
+                    (click)="$event.stopPropagation(); toggleSizingCheck(i)"
+                  />
+                  <span class="checkmark" [class.checked]="item.checked"></span>
+                  <div class="check-texts">
+                    <strong>{{ item.label }}</strong>
+                    <span>{{ item.sub }}</span>
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+
+          <!-- Assembly Checklist -->
+          <div class="white-box">
+            <div class="box-header-row">
+              <h3>Assembly Checklist</h3>
+              <span class="fraction-badge">{{ assemblyDoneCount() }}/{{ assemblyChecks().length }}</span>
+            </div>
+            <div class="checklist-items-list">
+              @for (item of assemblyChecks(); track item.label; let i = $index) {
+                <div class="custom-checkbox-row" (click)="toggleAssemblyCheck(i)">
+                  <input
+                    type="checkbox"
+                    [checked]="item.checked"
+                    (click)="$event.stopPropagation(); toggleAssemblyCheck(i)"
+                  />
+                  <span class="checkmark" [class.checked]="item.checked"></span>
+                  <div class="check-texts">
+                    <strong>{{ item.label }}</strong>
+                    <span>{{ item.sub }}</span>
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Materials Used Table & Carpenter Assignment -->
+        <div class="right-materials-stack">
+          <!-- Materials Used Table -->
+          <div class="white-box">
+            <div class="box-header-row">
+              <h3>Materials Used</h3>
+              <button class="btn-add-material" (click)="openAddMaterialModal()">+ Add material</button>
+            </div>
+
+            <table class="figma-materials-table">
+              <thead>
+                <tr>
+                  <th>MATERIAL</th>
+                  <th>QTY</th>
+                  <th>IN STOCK</th>
+                  <th>STATUS</th>
+                  <th style="width: 50px; text-align: center;">ACTION</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (m of materialsList(); track $index; let i = $index) {
+                  <tr>
+                    <td><strong>{{ m.name }}</strong></td>
+                    <td>{{ m.qty }}</td>
+                    <td>{{ m.inStock }}</td>
+                    <td>
+                      <span class="status-tag" [ngClass]="{
+                        'status-in-stock': m.status === 'In Stock',
+                        'status-short': m.status === 'Short',
+                        'status-low': m.status === 'Low stock',
+                        'status-out': m.status === 'Out of stock'
+                      }">● {{ m.status === 'Short' ? 'Short ' + (m.qty - m.inStock > 0 ? (m.qty - m.inStock) : 12) : m.status }}</span>
+                    </td>
+                    <td style="text-align: center;">
+                      <button
+                        type="button"
+                        class="remove-att"
+                        title="Remove material row"
+                        (click)="removeMaterial(i)"
+                      >✕</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+
+            @if (hasInsufficientStock()) {
+              <div class="warning-alert-box">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                <div>
+                  <strong>Insufficient stock: {{ insufficientStockSummary() }}</strong>
+                  <p>Request a purchase from Stores before glue-up.</p>
+                </div>
+              </div>
+            } @else {
+              <div class="alerts-notice" style="margin-top: 14px; margin-bottom: 0;">
+                <span>✓ All required framing timber and hardware materials are in stock!</span>
+              </div>
+            }
+          </div>
+
+          <!-- Carpenter Assignment Card -->
+          <div class="white-box">
+            <h3>Carpenter Assignment</h3>
+            <div class="carpenters-select-row">
+              @for (c of activeCarpenters(); track c.name; let i = $index) {
+                <div class="carpenter-toggle-pill" [class.selected]="c.assigned" (click)="toggleCarpenter(i)">
+                  <span class="avatar-letter">{{ c.name.charAt(0) }}</span>
+                  <span>{{ c.name }}</span>
+                  @if (c.assigned) { <span class="check-mark-icon">✓</span> }
+                </div>
+              }
+            </div>
+            <p class="assignment-meta-footer">
+              {{ assignedCarpenterCount() }} carpenters assigned · {{ (assignedCarpenterCount() * 1.75).toFixed(1) }} hrs logged today
+            </p>
+
+            <div class="checklist-action-bar">
+              <button class="btn-save-progress" (click)="onSaveProgress()">Save Progress</button>
+              <button class="btn-complete-stage" (click)="onCompleteStage()">✓ Complete Stage</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================================= -->
+  <!-- SCREEN 03: DESIGN SIGN-OFF TICKET (FIGMA SCREEN 3) -->
+  <!-- ========================================================================= -->
+  @if (activeTab() === 'design') {
+    <div class="screen-content">
+      <!-- Universal Product Switcher Bar with Styled Dropdown -->
+      <div class="product-selector-card">
+        <div class="selector-field">
+          <label>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+            Select Production Order / Product:
+          </label>
+          <div class="custom-dropdown-container">
+            <button
+              type="button"
+              class="custom-dropdown-trigger"
+              [class.open]="isProductDropdownOpen()"
+              (click)="toggleProductDropdown($event)"
+              aria-haspopup="listbox"
+              [attr.aria-expanded]="isProductDropdownOpen()"
+            >
+              <span class="trigger-label">
+                <strong>{{ selectedJob()?.jobTicketNo }}</strong> · {{ selectedJob()?.furnitureType }} 
+                <span class="cust-name">({{ selectedJob()?.customerName }})</span>
+                <span class="stage-tag">[{{ selectedJob()?.currentStage === 'DESIGN_APPROVAL' ? 'Stage 1: Design' : (selectedJob()?.currentStage === 'TIMBER_CUTTING_FRAMEWORK' ? 'Stage 2: Framing' : 'Stage 3: Completed') }}]</span>
+              </span>
+              <svg class="dropdown-chevron" [class.rotated]="isProductDropdownOpen()" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+
+            @if (isProductDropdownOpen()) {
+              <div class="custom-dropdown-menu" role="listbox">
+                @for (j of jobs(); track j.jobTicketNo) {
+                  <div
+                    class="custom-dropdown-item"
+                    role="option"
+                    [class.active]="j.jobTicketNo === selectedJob()?.jobTicketNo"
+                    [attr.aria-selected]="j.jobTicketNo === selectedJob()?.jobTicketNo"
+                    (click)="chooseJob(j.jobTicketNo, $event)"
+                  >
+                    <div class="item-text-group">
+                      <strong class="item-code">{{ j.jobTicketNo }}</strong>
+                      <span class="item-name">· {{ j.furnitureType }}</span>
+                      <span class="item-sub">({{ j.customerName }})</span>
+                    </div>
+                    <div class="item-badge-group">
+                      <span class="item-stage-pill" [class.stage-design]="j.currentStage === 'DESIGN_APPROVAL'">
+                        {{ j.currentStage === 'DESIGN_APPROVAL' ? 'Stage 1: Design' : (j.currentStage === 'TIMBER_CUTTING_FRAMEWORK' ? 'Stage 2: Framing' : 'Stage 3') }}
+                      </span>
+                      @if (j.jobTicketNo === selectedJob()?.jobTicketNo) {
+                        <span class="active-check-icon">✓</span>
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        </div>
+        <div class="selector-badges">
+          <span class="badge-pill">Timber: <strong>{{ selectedJob()?.timberType || 'Teak' }}</strong></span>
+          <span class="badge-pill">Customer: <strong>{{ selectedJob()?.customerName || 'Customer' }}</strong></span>
+          <span class="badge-pill">Priority: <strong>{{ selectedJob()?.priority || 'NORMAL' }}</strong></span>
+          <span class="badge-pill stage">Stage: <strong>{{ getCurrentStageTitle(selectedJob()?.currentStage) }}</strong></span>
+        </div>
+      </div>
+
+      <div class="page-title-row">
+        <div>
+          <h1 class="page-main-heading">Design Sign-off Ticket</h1>
+          <p class="page-sub-heading">{{ selectedJob()?.jobTicketNo }} · Stage 1 of 6 · {{ selectedJob()?.furnitureType }}</p>
+        </div>
+        <div class="title-right-actions">
+          @if (selectedJob()?.currentStage === 'DESIGN_APPROVAL') {
+            <span class="status-pill-in-progress">● Stage 1 · Design Sign-off</span>
+          } @else {
+            <span class="status-pill-green">● Design Approved (Stage 2)</span>
+          }
+        </div>
+      </div>
+
+      <div class="design-ticket-grid">
+        <!-- Left: Order & Specifications Details -->
+        <div class="ticket-specs-box">
+          <div class="box-header-row">
+            <h3>Order & Customer</h3>
+            @if (selectedJob()?.currentStage === 'DESIGN_APPROVAL') {
+              <span class="status-pill-awaiting">● Awaiting sign-off</span>
+            } @else {
+              <span class="status-pill-green">● Signed off</span>
+            }
+          </div>
+
+          <div class="order-customer-meta-grid">
+            <div>
+              <span class="meta-field-label">ORDER NO.</span>
+              <p class="meta-field-val">{{ selectedJob()?.jobTicketNo }}</p>
+            </div>
+            <div>
+              <span class="meta-field-label">CUSTOMER</span>
+              <p class="meta-field-val">{{ selectedJob()?.customerName }}</p>
+            </div>
+            <div>
+              <span class="meta-field-label">PHONE</span>
+              <p class="meta-field-val">+94 71 482 2290</p>
+            </div>
+            <div>
+              <span class="meta-field-label">DUE DATE</span>
+              <p class="meta-field-val">22 Nov 2026</p>
+            </div>
+            <div>
+              <span class="meta-field-label">CARPENTER</span>
+              <p class="meta-field-val">{{ selectedJob()?.leadCarpenterName || 'Kasun Perera' }}</p>
+            </div>
+            <div>
+              <span class="meta-field-label">SHOWROOM CONTACT</span>
+              <p class="meta-field-val">Yohan Methusael E J</p>
+            </div>
+          </div>
+
+          <hr class="card-divider" />
+
+          <h3 class="section-subheading">Furniture Specifications</h3>
+          <div class="specs-meta-grid">
+            <div>
+              <span class="meta-field-label">ITEM</span>
+              <p class="meta-field-val">{{ selectedJob()?.furnitureType }}</p>
+            </div>
+            <div>
+              <span class="meta-field-label">QUANTITY</span>
+              <p class="meta-field-val">1</p>
+            </div>
+            <div>
+              <span class="meta-field-label">FINISH</span>
+              <p class="meta-field-val">Matte lacquer, natural tone</p>
+            </div>
+            <div>
+              <span class="meta-field-label">HARDWARE</span>
+              <p class="meta-field-val">Brass pull handles</p>
+            </div>
+          </div>
+
+          <!-- Dimensions Spec Chips -->
+          <span class="meta-field-label mt-3">DIMENSIONS</span>
+          <div class="dimension-chips-row">
+            <div class="dim-chip">
+              <span>Length</span>
+              <strong>72 in</strong>
+            </div>
+            <div class="dim-chip">
+              <span>Width</span>
+              <strong>18 in</strong>
+            </div>
+            <div class="dim-chip">
+              <span>Height</span>
+              <strong>34 in</strong>
+            </div>
+          </div>
+
+          <!-- Timber Species -->
+          <span class="meta-field-label mt-3">TIMBER SPECIES</span>
+          <div class="timber-species-chip">
+            <div class="timber-color-swatch"></div>
+            <div>
+              <strong>{{ selectedJob()?.timberType || 'Teak' }} · Grade A</strong>
+              <span class="timber-subtext">Seasoned 12% moisture · 4 planks reserved</span>
+            </div>
+          </div>
+
+          <!-- Joint Details 3-card stack -->
+          <span class="meta-field-label mt-3">JOINT DETAILS</span>
+          <div class="joint-details-row">
+            <div class="joint-card">
+              <span>Frame</span>
+              <strong>Mortise & tenon</strong>
+            </div>
+            <div class="joint-card">
+              <span>Drawers</span>
+              <strong>Dovetail, 4 corners</strong>
+            </div>
+            <div class="joint-card">
+              <span>Panels</span>
+              <strong>Dowel & glue</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Technical Drawing Preview Canvas with Dedicated Drawing Upload -->
+        <div class="drawing-preview-box">
+          <div class="box-header-row">
+            <div>
+              <h3>Drawing Preview</h3>
+              <p class="box-subtitle">Vector CAD Blueprint & Blueprint Viewer</p>
+            </div>
+            <div class="drawing-action-buttons">
+              <input
+                #drawingInput
+                type="file"
+                accept="image/*,.svg"
+                style="display: none;"
+                (change)="onDrawingSelected($event)"
+              />
+              <button class="btn-upload-drawing" type="button" (click)="drawingInput.click()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                + Upload Drawing
+              </button>
+            </div>
+          </div>
+
+          <div class="cad-drawing-viewport">
+            <div class="cad-canvas-header">
+              <span>{{ uploadedDrawingName() }}</span>
+              <span class="cad-rev-tag">● Rev 3</span>
+            </div>
+
+            <!-- Canvas Viewport: Renders uploaded image OR Default CAD Vector Blueprint -->
+            <div class="cad-canvas-art">
+              @if (uploadedDrawingUrl()) {
+                <div class="uploaded-drawing-view">
+                  <img [src]="uploadedDrawingUrl()" class="uploaded-drawing-image" [alt]="uploadedDrawingName()" />
+                  <div class="drawing-control-toolbar">
+                    <span class="drawing-active-filename">{{ uploadedDrawingName() }}</span>
+                    <button type="button" class="btn-clear-drawing" (click)="clearDrawing()">✕ Reset Blueprint</button>
+                  </div>
+                </div>
+              } @else {
+                <!-- SVG Blueprint of the Sideboard matching Screen 3 -->
+                <svg width="420" height="200" viewBox="0 0 420 200" class="sideboard-svg">
+                  <!-- Top 2 Drawers -->
+                  <rect x="40" y="30" width="165" height="45" fill="none" stroke="#0284c7" stroke-width="2" />
+                  <circle cx="122" cy="52" r="3" fill="#0284c7" />
+
+                  <rect x="215" y="30" width="165" height="45" fill="none" stroke="#0284c7" stroke-width="2" />
+                  <circle cx="297" cy="52" r="3" fill="#0284c7" />
+
+                  <!-- Bottom 3 Doors -->
+                  <rect x="40" y="80" width="105" height="90" fill="none" stroke="#0284c7" stroke-width="2" />
+                  <circle cx="130" cy="125" r="3" fill="#0284c7" />
+
+                  <rect x="150" y="80" width="105" height="90" fill="none" stroke="#0284c7" stroke-width="2" />
+                  <circle cx="160" cy="125" r="3" fill="#0284c7" />
+
+                  <rect x="260" y="80" width="120" height="90" fill="none" stroke="#0284c7" stroke-width="2" />
+                  <circle cx="270" cy="125" r="3" fill="#0284c7" />
+
+                  <!-- Dimension Lines -->
+                  <line x1="40" y1="185" x2="380" y2="185" stroke="#0284c7" stroke-width="1.5" />
+                  <text x="210" y="195" text-anchor="middle" fill="#0284c7" font-size="11" font-weight="700">72 in</text>
+
+                  <line x1="395" y1="30" x2="395" y2="170" stroke="#0284c7" stroke-width="1.5" />
+                  <text x="400" y="105" fill="#0284c7" font-size="11" font-weight="700">34 in</text>
+                </svg>
+              }
+            </div>
+          </div>
+
+          <!-- Supporting Documents & Attached Files List -->
+          <div class="attached-files-list">
+            <div class="attached-header-row">
+              <h4>Attached files ({{ attachedFiles().length }})</h4>
+              <input
+                #docFileInput
+                type="file"
+                multiple
+                style="display: none;"
+                (change)="onFilesSelected($event)"
+              />
+              <button class="btn-attach-doc" type="button" (click)="docFileInput.click()">+ Attach Document</button>
+            </div>
+
+            @for (f of attachedFiles(); track $index; let i = $index) {
+              <div class="attachment-item">
+                @if (f.isImage) {
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                } @else {
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                }
+                <div class="attachment-info">
+                  <strong>{{ f.name }}</strong>
+                  <span>{{ f.size }} · {{ f.author }} · {{ f.date }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="remove-att"
+                  title="Remove attachment"
+                  (click)="removeAttachment(i)"
+                >✕</button>
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Approval Action Bar matching Screen 3 with Styled Dropdown -->
+      <div class="bottom-approval-bar">
+        <div class="approval-callout">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <div>
+            <strong>Approval required</strong>
+            <p>Production cannot start until signed off</p>
+          </div>
+        </div>
+
+        <div class="approval-inputs-group">
+          <div>
+            <label>Approval date</label>
+            <input type="date" class="styled-date-input" [ngModel]="approvalDate()" (ngModelChange)="approvalDate.set($event)" />
+          </div>
+
+          <div>
+            <label>Approved by</label>
+            <div class="custom-dropdown-container approval-dropdown-container">
+              <button
+                type="button"
+                class="custom-dropdown-trigger approval-trigger"
+                [class.open]="isApprovalDropdownOpen()"
+                (click)="toggleApprovalDropdown($event)"
+                aria-haspopup="listbox"
+                [attr.aria-expanded]="isApprovalDropdownOpen()"
+              >
+                <span>{{ approvedBy() }}</span>
+                <svg class="dropdown-chevron" [class.rotated]="isApprovalDropdownOpen()" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+
+              @if (isApprovalDropdownOpen()) {
+                <div class="custom-dropdown-menu approval-menu" role="listbox">
+                  @for (opt of approvalOptions; track opt) {
+                    <div
+                      class="custom-dropdown-item"
+                      role="option"
+                      [class.active]="approvedBy() === opt"
+                      [attr.aria-selected]="approvedBy() === opt"
+                      (click)="chooseApprovedBy(opt, $event)"
+                    >
+                      <span>{{ opt }}</span>
+                      @if (approvedBy() === opt) {
+                        <span class="active-check-icon">✓</span>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        </div>
+
+        <div class="approval-buttons">
+          <button class="btn-request-changes" (click)="onRequestChanges()">Request Changes</button>
+          <button class="btn-mark-approved" (click)="onMarkDesignApproved()">✓ Mark Approved</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================================= -->
+  <!-- SCREEN 04: STAGE HISTORY TIMELINE (FIGMA SCREEN 4) -->
+  <!-- ========================================================================= -->
+  @if (activeTab() === 'history') {
+    <div class="screen-content">
+      <!-- Universal Product Switcher Bar with Styled Dropdown -->
+      <div class="product-selector-card">
+        <div class="selector-field">
+          <label>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+            Select Production Order / Product:
+          </label>
+          <div class="custom-dropdown-container">
+            <button
+              type="button"
+              class="custom-dropdown-trigger"
+              [class.open]="isProductDropdownOpen()"
+              (click)="toggleProductDropdown($event)"
+              aria-haspopup="listbox"
+              [attr.aria-expanded]="isProductDropdownOpen()"
+            >
+              <span class="trigger-label">
+                <strong>{{ selectedJob()?.jobTicketNo }}</strong> · {{ selectedJob()?.furnitureType }} 
+                <span class="cust-name">({{ selectedJob()?.customerName }})</span>
+                <span class="stage-tag">[{{ selectedJob()?.currentStage === 'DESIGN_APPROVAL' ? 'Stage 1: Design' : (selectedJob()?.currentStage === 'TIMBER_CUTTING_FRAMEWORK' ? 'Stage 2: Framing' : 'Stage 3: Completed') }}]</span>
+              </span>
+              <svg class="dropdown-chevron" [class.rotated]="isProductDropdownOpen()" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+
+            @if (isProductDropdownOpen()) {
+              <div class="custom-dropdown-menu" role="listbox">
+                @for (j of jobs(); track j.jobTicketNo) {
+                  <div
+                    class="custom-dropdown-item"
+                    role="option"
+                    [class.active]="j.jobTicketNo === selectedJob()?.jobTicketNo"
+                    [attr.aria-selected]="j.jobTicketNo === selectedJob()?.jobTicketNo"
+                    (click)="chooseJob(j.jobTicketNo, $event)"
+                  >
+                    <div class="item-text-group">
+                      <strong class="item-code">{{ j.jobTicketNo }}</strong>
+                      <span class="item-name">· {{ j.furnitureType }}</span>
+                      <span class="item-sub">({{ j.customerName }})</span>
+                    </div>
+                    <div class="item-badge-group">
+                      <span class="item-stage-pill" [class.stage-design]="j.currentStage === 'DESIGN_APPROVAL'">
+                        {{ j.currentStage === 'DESIGN_APPROVAL' ? 'Stage 1: Design' : (j.currentStage === 'TIMBER_CUTTING_FRAMEWORK' ? 'Stage 2: Framing' : 'Stage 3') }}
+                      </span>
+                      @if (j.jobTicketNo === selectedJob()?.jobTicketNo) {
+                        <span class="active-check-icon">✓</span>
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        </div>
+        <div class="selector-badges">
+          <span class="badge-pill">Timber: <strong>{{ selectedJob()?.timberType || 'Teak' }}</strong></span>
+          <span class="badge-pill">Customer: <strong>{{ selectedJob()?.customerName || 'Customer' }}</strong></span>
+          <span class="badge-pill">Priority: <strong>{{ selectedJob()?.priority || 'NORMAL' }}</strong></span>
+          <span class="badge-pill stage">Stage: <strong>{{ getCurrentStageTitle(selectedJob()?.currentStage) }}</strong></span>
+        </div>
+      </div>
+
+      <div class="page-title-row">
+        <div>
+          <h1 class="page-main-heading">Stage History</h1>
+          <p class="page-sub-heading">{{ selectedJob()?.jobTicketNo }} · {{ selectedJob()?.furnitureType }} · Read-only audit trail</p>
+        </div>
+        <div class="title-right-actions">
+          <span class="status-pill-gray">● Read-only</span>
+        </div>
+      </div>
+
+      <div class="history-layout-grid">
+        <!-- Left: Order Summary Card (Dynamic to selected product) -->
+        <div class="order-summary-sidebar">
+          <div class="summary-top-row">
+            <h3>Order Summary</h3>
+            <span class="readonly-tag">● Read-only</span>
+          </div>
+
+          <div class="summary-hero-image" [class.has-img]="!!getProductImage(selectedJob())">
+            @if (getProductImage(selectedJob())) {
+              <img [src]="getProductImage(selectedJob())" [alt]="selectedJob()?.furnitureType" class="summary-product-img" />
+            } @else {
+              {{ getFurnitureIcon(selectedJob()?.furnitureType || '') }}
+            }
+          </div>
+
+          <div class="summary-details-list">
+            <h4>{{ selectedJob()?.jobTicketNo }}</h4>
+            <p class="summary-item-name">{{ selectedJob()?.furnitureType }}</p>
+            <p class="summary-customer">{{ selectedJob()?.customerName }} · +94 77 801 4421</p>
+
+            <div class="summary-meta-block">
+              <span class="meta-title">CURRENT STAGE</span>
+              <strong class="stage-highlight">{{ getCurrentStageTitle(selectedJob()?.currentStage) }}</strong>
+            </div>
+
+            <div class="summary-meta-block">
+              <span class="meta-title">ASSIGNED</span>
+              <p>Ruwan J. · Kasun P.</p>
+            </div>
+
+            <div class="summary-meta-block">
+              <span class="meta-title">DUE DATE</span>
+              <p class="red-text">24 Nov 2026</p>
+            </div>
+
+            <div class="summary-meta-block">
+              <span class="meta-title">WORKSHOP</span>
+              <p>Kottawa · Bay A</p>
+            </div>
+
+            <!-- Overall progress bar -->
+            <div class="overall-progress-box">
+              <div class="progress-title-row">
+                <span>Overall progress</span>
+                <strong>{{ getProgressPercentage(selectedJob()?.currentStage) }}%</strong>
+              </div>
+              <div class="progress-bar-rail">
+                <div class="progress-fill" [style.width.%]="getProgressPercentage(selectedJob()?.currentStage)"></div>
+              </div>
+              <span class="sub-progress-caption">{{ getStagesTouched(selectedJob()?.currentStage) }}</span>
+            </div>
+
+            <div class="readonly-lock-callout">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <div>
+                <strong>Read-only history</strong>
+                <p>Entries are logged automatically and cannot be edited. Contact the Owner for corrections.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Production Stage History Cards Stack (Dynamic for selected product) -->
+        <div class="stage-timeline-stack">
+          <div class="timeline-header-row">
+            <div>
+              <h3>Production Stage History</h3>
+              <p class="box-subtitle">Chronological timeline for {{ selectedJob()?.jobTicketNo }} ({{ historyEntries().length }} events)</p>
+            </div>
+            <button class="btn-export-timeline" (click)="exportHistoryXlsx()" title="Export audit trail as Excel spreadsheet">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Export Excel (.xlsx)
+            </button>
+          </div>
+
+          <!-- Dynamic Timeline Event Cards -->
+          @for (e of historyEntries(); track $index) {
+            <div class="timeline-card" [class.active-card]="$first">
+              <div class="timeline-badge-circle" [ngClass]="getBadgeClass(e.status, e.stage)">
+                {{ getBadgeIcon(e.status, e.stage) }}
+              </div>
+              <div class="timeline-card-content">
+                <div class="timeline-card-top">
+                  <h4>{{ e.stage }}</h4>
+                  <span class="status-pill" [ngClass]="getStatusPillClass(e.status)">● {{ e.status }}</span>
+                </div>
+                <div class="timeline-user-meta">
+                  <span class="avatar-sm">{{ (e.user || 'U')[0] }}</span>
+                  <div>
+                    <strong>{{ e.user }}</strong>
+                    <span>{{ e.role }}</span>
+                  </div>
+                  <span class="timeline-time-label">{{ e.time }}</span>
+                </div>
+                <p class="timeline-note-text">{{ e.note }}</p>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+  }
+</section>
+
+<!-- ========================================================================= -->
+<!-- MODAL: MANUAL PRODUCTION TICKET CREATION (WITH PHOTO UPLOAD) -->
+<!-- ========================================================================= -->
+@if (isCreateModalOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>+ Create Manual Production Ticket</h3>
+        <button class="close-btn" (click)="closeCreateModal()">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <p class="modal-hint">Fail-safe feature: Creates a standalone carpentry ticket directly in Stages 1 & 2 even if showroom POS is offline.</p>
+
+        <div class="form-group">
+          <label>Furniture Type / Description *</label>
+          <input type="text" [(ngModel)]="newJob.furnitureType" placeholder="e.g. Teak Wardrobe (3-door)" />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Timber Spec *</label>
+            <select [(ngModel)]="newJob.timberType" class="styled-modal-select">
+              <option value="Teak">Ceylon Teak</option>
+              <option value="Mahogany">Mahogany</option>
+              <option value="Nadun">Solid Nadun</option>
+              <option value="Mara">Mara</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Priority</label>
+            <select [(ngModel)]="newJob.priority" class="styled-modal-select">
+              <option value="NORMAL">Normal</option>
+              <option value="HIGH">High Priority</option>
+              <option value="URGENT">Urgent Rush</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Customer Full Name *</label>
+            <input type="text" [(ngModel)]="newJob.customerName" placeholder="e.g. Kasun Perera" />
+          </div>
+          <div class="form-group">
+            <label>Dimensions Spec</label>
+            <input type="text" [(ngModel)]="newJob.dimensionsSpec" placeholder="e.g. 72 x 18 x 34 in" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Estimated Board Feet (bd.ft)</label>
+          <input type="number" [(ngModel)]="newJob.estimatedBoardFeet" />
+        </div>
+
+        <!-- Product Image Upload Section -->
+        <div class="form-group">
+          <label>Product Reference Photo / Image (Optional)</label>
+          @if (newJobImagePreview()) {
+            <div class="image-preview-container">
+              <img [src]="newJobImagePreview()" alt="Preview" class="uploaded-thumb-preview" />
+              <button type="button" class="btn-remove-preview" (click)="removeNewJobImage()">✕ Remove Photo</button>
+            </div>
+          } @else {
+            <div class="image-upload-dropzone" (click)="newJobFileInput.click()">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>Click to browse and attach product photo</span>
+            </div>
+          }
+          <input #newJobFileInput type="file" accept="image/*" style="display: none;" (change)="onNewJobImageSelected($event)" />
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-cancel" (click)="closeCreateModal()">Cancel</button>
+        <button class="btn-create" (click)="submitNewJob()">Create Job Ticket</button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- ========================================================================= -->
+<!-- MODAL: EDIT PRODUCT DETAILS & MANAGE PHOTO -->
+<!-- ========================================================================= -->
+@if (isEditModalOpen() && editingJob()) {
+  <div class="modal-backdrop" (click)="closeEditModal()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>✏️ Edit Product Details — {{ editingJob()?.jobTicketNo }}</h3>
+        <button class="close-btn" (click)="closeEditModal()">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <p class="modal-hint">Update furniture specifications, customer details, or manage product imagery.</p>
+
+        <div class="form-group">
+          <label>Furniture Type / Description *</label>
+          <input type="text" [(ngModel)]="editingJob()!.furnitureType" />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Timber Spec *</label>
+            <select [(ngModel)]="editingJob()!.timberType" class="styled-modal-select">
+              <option value="Teak">Ceylon Teak</option>
+              <option value="Mahogany">Mahogany</option>
+              <option value="Nadun">Solid Nadun</option>
+              <option value="Mara">Mara</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Priority</label>
+            <select [(ngModel)]="editingJob()!.priority" class="styled-modal-select">
+              <option value="NORMAL">Normal</option>
+              <option value="HIGH">High Priority</option>
+              <option value="URGENT">Urgent Rush</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Customer Full Name *</label>
+            <input type="text" [(ngModel)]="editingJob()!.customerName" />
+          </div>
+          <div class="form-group">
+            <label>Dimensions Spec</label>
+            <input type="text" [(ngModel)]="editingJob()!.dimensionsSpec" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Design & Workshop Notes</label>
+          <input type="text" [(ngModel)]="editingJob()!.designNotes" placeholder="e.g. Matte lacquer with brass pull handles" />
+        </div>
+
+        <!-- Product Image Upload / Remove -->
+        <div class="form-group">
+          <label>Product Reference Photo / Image</label>
+          @if (editJobImagePreview()) {
+            <div class="image-preview-container">
+              <img [src]="editJobImagePreview()" alt="Preview" class="uploaded-thumb-preview" />
+              <div class="preview-actions">
+                <button type="button" class="btn-change-preview" (click)="editFileInput.click()">Change Photo</button>
+                <button type="button" class="btn-remove-preview" (click)="removeEditJobImage()">✕ Remove Photo</button>
+              </div>
+            </div>
+          } @else {
+            <div class="image-upload-dropzone" (click)="editFileInput.click()">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>Click to browse and attach product photo</span>
+            </div>
+          }
+          <input #editFileInput type="file" accept="image/*" style="display: none;" (change)="onEditJobImageSelected($event)" />
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-cancel" (click)="closeEditModal()">Cancel</button>
+        <button class="btn-create" (click)="saveEditJob()">Save Changes</button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- ========================================================================= -->
+<!-- ADD MATERIAL MODAL (Screen 02) -->
+<!-- ========================================================================= -->
+@if (isAddMaterialModalOpen()) {
+  <div class="modal-backdrop" (click)="closeAddMaterialModal()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>+ Allocate Workshop Material</h3>
+        <button class="close-btn" (click)="closeAddMaterialModal()">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <p class="modal-hint">Allocates timber, dowel pins, glue or brackets for Stage 2 Timber Framing.</p>
+
+        <div class="form-group">
+          <label>Material Name / Specification *</label>
+          <input type="text" [(ngModel)]="newMaterial.name" placeholder="e.g. Teak plank 2x4x8 ft or Dowel pins" />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Quantity Required *</label>
+            <input type="number" [(ngModel)]="newMaterial.qty" min="1" placeholder="e.g. 10" />
+          </div>
+          <div class="form-group">
+            <label>Current In Stock</label>
+            <input type="number" [(ngModel)]="newMaterial.inStock" min="0" placeholder="e.g. 25" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Stock Status</label>
+          <select [(ngModel)]="newMaterial.status" class="styled-modal-select">
+            <option value="In Stock">In Stock</option>
+            <option value="Short">Short</option>
+            <option value="Low stock">Low stock</option>
+            <option value="Out of stock">Out of stock</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-cancel" (click)="closeAddMaterialModal()">Cancel</button>
+        <button class="btn-create" (click)="submitNewMaterial()">Add to Materials</button>
+      </div>
+    </div>
+  </div>
+}

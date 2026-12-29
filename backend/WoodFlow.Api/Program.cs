@@ -3,9 +3,11 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using WoodFlow.Api.Security;
+using WoodFlow.Application.Carpentry;
 using WoodFlow.Application.Interfaces;
 using WoodFlow.Application.Services;
 using WoodFlow.Infrastructure;
+using WoodFlow.Infrastructure.Carpentry;
 using WoodFlow.Infrastructure.Repositories;
 using WoodFlow.Infrastructure.Security;
 
@@ -22,6 +24,8 @@ builder.Services.AddScoped<IHealthService, HealthService>();
 builder.Services.AddSingleton<IPasswordService, PasswordService>();
 builder.Services.AddSingleton<IUserRepository, UserRepository>();
 builder.Services.AddSingleton<IUserManagementRepository, UserManagementRepository>();
+builder.Services.AddSingleton<IAuditLogsRepository, AuditLogsRepository>();
+builder.Services.AddSingleton<ISessionAudit, SecurityAuditRepository>();
 builder.Services.AddSingleton<UserManagementService>();
 builder.Services.AddSingleton<IPermissionRepository, PermissionRepository>();
 builder.Services.AddSingleton<PermissionService>();
@@ -45,6 +49,12 @@ builder.Services.AddSingleton<RawMaterialService>();
 builder.Services.AddSingleton<SupplierService>();
 builder.Services.AddSingleton<IPosCounterRepository, PosCounterRepository>();
 builder.Services.AddSingleton<CounterReceiptService>();
+builder.Services.AddSingleton<IQuotationRepository, QuotationRepository>();
+builder.Services.AddSingleton<QuotationService>();
+builder.Services.AddSingleton<ICustomOrderPaymentRepository, CustomOrderPaymentRepository>();
+builder.Services.AddSingleton<CustomOrderPaymentService>();
+builder.Services.AddSingleton<IOwnerNotificationRepository, OwnerNotificationRepository>();
+builder.Services.AddScoped<IWorkshopCarpentryService, WorkshopCarpentryService>();
 builder.Services.AddScoped<AccountCookieEvents>();
 builder.Services.AddAntiforgery(options =>
 {

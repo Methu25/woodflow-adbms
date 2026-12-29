@@ -1,0 +1,835 @@
+<section class="quotations-page">
+  @if (!showPaymentScreen() && !showReceiptScreen()) {
+  <header class="page-heading">
+    <div>
+      <h1>Custom Orders</h1>
+      <p>Create custom furniture orders, calculate suggested prices, and record customer-agreed prices.</p>
+    </div>
+    <div class="header-actions">
+      @if (permissions.has('quotations.create')) {
+        <button type="button" class="primary btn-new-order" (click)="openNewQuotation()">+ New Custom Order</button>
+      }
+    </div>
+  </header>
+
+  <div class="overview-layout">
+    <div class="kpi-grid">
+      <button
+        type="button"
+        class="kpi-card"
+        [class.selected]="selectedStatus() === 'CONVERTED'"
+        (click)="selectKpiCard('CONVERTED')"
+      >
+        <span class="kpi-label">Total Custom Orders (This Month)</span>
+        <strong class="kpi-value">{{ monthlyOrdersCount() }}</strong>
+        <small>Confirmed orders within this month</small>
+      </button>
+
+      <button
+        type="button"
+        class="kpi-card"
+        [class.selected]="selectedStatus() === 'DRAFT'"
+        (click)="selectKpiCard('DRAFT')"
+      >
+        <span class="kpi-label">Drafts</span>
+        <strong class="kpi-value">{{ draftCount() }}</strong>
+        <small>Saved drafts before price agreement</small>
+      </button>
+
+      <button
+        type="button"
+        class="kpi-card"
+        [class.selected]="selectedStatus() === 'PRICE_AGREED'"
+        (click)="selectKpiCard('PRICE_AGREED')"
+      >
+        <span class="kpi-label">Price Agreed</span>
+        <strong class="kpi-value">{{ agreedCount() }}</strong>
+        <small>Waiting for advance deposit &amp; confirmation</small>
+      </button>
+
+      <button
+        type="button"
+        class="kpi-card"
+        [class.selected]="selectedStatus() === 'CANCELLED'"
+        (click)="selectKpiCard('CANCELLED')"
+      >
+        <span class="kpi-label">Cancelled Orders</span>
+        <strong class="kpi-value">{{ cancelledCount() }}</strong>
+        <small>Automatically deleted after 7 days</small>
+      </button>
+    </div>
+
+    <aside class="policy-sidebar">
+      <div class="policy-sidebar-head">
+        <div>
+          <p class="eyebrow">{{ isOwner() ? 'OWNER CONTROL' : 'YOUR PRICING LIMITS' }}</p>
+          <h3>Profit &amp; Discount Policy</h3>
+        </div>
+        @if (isOwner()) {
+          <button type="button" class="mini-edit-btn primary" (click)="showDiscountModal.set(true)">Edit</button>
+        }
+      </div>
+
+      <div class="policy-stats">
+        <div class="policy-stat">
+          <span>Default Profit Margin</span>
+          <strong>{{ discountSettings().defaultProfitPercent }}%</strong>
+          <small>{{ isOwner() ? 'Editable by Owner only' : 'Fixed by Owner' }}</small>
+        </div>
+        <div class="policy-stat">
+          <span>Default Discount</span>
+          <strong>{{ discountSettings().defaultDiscountPercent }}%</strong>
+          <small>Starting discount on new orders</small>
+        </div>
+      </div>
+
+      <div class="policy-band-box">
+        <span class="band-title">{{ isOwner() ? 'Assistant Discount Range' : 'Your Allowed Discount Range' }}</span>
+        <strong class="band-range">{{ discountSettings().assistantMinDiscountPercent }}% to {{ discountSettings().assistantMaxDiscountPercent }}%</strong>
+        <p class="band-explain">
+          @if (isOwner()) {
+            Sales Assistants can adjust the discount by up to <b>±{{ discountSettings().assistantMaxDeltaPercent }} percentage points</b> from your {{ discountSettings().defaultDiscountPercent }}% default.
+          } @else {
+            The Owner's default discount is <b>{{ discountSettings().defaultDiscountPercent }}%</b>. You can lower or raise it by up to <b>±{{ discountSettings().assistantMaxDeltaPercent }} percentage points</b> (minimum <b>{{ discountSettings().assistantMinDiscountPercent }}%</b>, maximum <b>{{ discountSettings().assistantMaxDiscountPercent }}%</b>).
+          }
+        </p>
+      </div>
+    </aside>
+  </div>
+  }
+
+  @if (!showEditor() && !showPaymentScreen() && !showReceiptScreen()) {
+    <div class="panel">
+      <div class="toolbar">
+        <div class="status-pills" role="tablist" aria-label="Filter custom orders by status">
+          @for (st of statusFilters; track st) {
+            <button
+              type="button"
+              class="pill"
+              [class.active]="selectedStatus() === st"
+              (click)="setStatusFilter(st)"
+            >
+              {{ st === 'ALL' ? 'All' : statusLabel(st) }}
+            </button>
+          }
+        </div>
+        <div class="search-box">
+          <input
+            type="search"
+            placeholder="Search order #, customer, phone, timber…"
+            [ngModel]="searchQuery()"
+            (ngModelChange)="searchQuery.set($event)"
+            (keyup.enter)="loadWorkspace()"
+            aria-label="Search custom orders"
+          />
+          <button type="button" (click)="loadWorkspace()">Search</button>
+        </div>
+      </div>
+
+      @if (loading()) {
+        <p class="empty-state">Loading custom orders…</p>
+      } @else if (quotations().length === 0) {
+        <div class="empty-state">
+          <p class="empty-msg">
+            @switch (selectedStatus()) {
+              @case ('DRAFT') { No draft orders. }
+              @case ('PRICE_AGREED') { No price-agreed orders. }
+              @case ('CONVERTED') { No confirmed custom orders yet. }
+              @case ('CANCELLED') { No cancelled orders. }
+              @default { No custom orders yet. }
+            }
+          </p>
+        </div>
+      } @else {
+        <div class="cards-grid">
+          @for (item of quotations(); track item.quotationId) {
+            <article class="quote-card" tabindex="0" (click)="openQuotation(item)" (keyup.enter)="openQuotation(item)">
+              <div class="quote-card-top">
+                <span class="quote-no">{{ item.quotationNumber }}</span>
+                <span class="badge" [attr.data-status]="item.quotationStatus">{{ statusLabel(item.quotationStatus) }}</span>
+              </div>
+              <h3 class="card-title-bold">
+                @if (item.itemName) {
+                  {{ item.furnitureCategory }} — {{ item.itemName }}
+                } @else {
+                  {{ item.furnitureCategory }}
+                }
+              </h3>
+              <p class="quote-desc">{{ item.timberType }} · {{ item.furnitureDescription }}</p>
+              <div class="quote-meta">
+                <span><strong>Customer:</strong> {{ item.customerName }}</span>
+                <span><strong>Phone:</strong> {{ item.primaryPhone }}</span>
+                @if (item.representativeName) {
+                  <span><strong>Rep:</strong> {{ item.representativeName }}</span>
+                }
+                <span><strong>Qty:</strong> {{ item.quantity }}</span>
+                @if (item.hasSketch) {
+                  <span class="sketch-tag">Sketch attached</span>
+                }
+              </div>
+              <div class="quote-prices">
+                <div>
+                  <small>Suggested Price</small>
+                  <strong>{{ formatLkr(item.pricing.suggestedSellingPrice) }}</strong>
+                </div>
+                <div>
+                  <small>Agreed Price</small>
+                  <strong class="accent">{{ formatLkr(item.pricing.agreedPrice) }}</strong>
+                </div>
+              </div>
+              <div class="quote-footer">
+                <small>Discount: {{ item.pricing.discountPercent }}% · Profit: {{ item.pricing.profitPercent }}%</small>
+                <div class="card-actions">
+                  <button type="button" class="card-btn" (click)="openQuotation(item); $event.stopPropagation()">Order Details</button>
+                  @if (item.quotationStatus === 'PRICE_AGREED' && permissions.has('quotations.create')) {
+                    <button type="button" class="card-btn primary" (click)="openFullPaymentFor(item, $event)">Go to Payment</button>
+                  }
+                  @if (isOwner() && item.quotationStatus !== 'CONVERTED') {
+                    <button type="button" class="card-btn" (click)="openQuotationForEdit(item, $event)">Edit Order</button>
+                  }
+                </div>
+              </div>
+            </article>
+          }
+        </div>
+      }
+    </div>
+  } @else if (showEditor()) {
+    <div class="editor-layout">
+      <div class="panel editor-main">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">{{ editingId() ? selectedQuotation()?.quotationNumber : 'NEW CUSTOM ORDER' }}</p>
+            <h2>
+              {{
+                !editingId()
+                  ? 'Create New Custom Order'
+                  : isEditMode()
+                    ? 'Edit Custom Order'
+                    : 'Custom Order Details (Read-Only)'
+              }}
+            </h2>
+          </div>
+          <div class="header-actions">
+            @if (editingId() && !isEditMode() && !isConverted() && isOwner()) {
+              <button type="button" class="primary" (click)="enterEditMode()">Edit Order</button>
+            }
+            <button type="button" (click)="closeEditor()">← Back to Custom Orders</button>
+          </div>
+        </div>
+
+        <div class="editor-body">
+          @if (isConverted()) {
+            <div class="banner banner-info">
+              This custom order is confirmed &amp; paid under <strong>{{ selectedQuotation()?.linkedOrderNumber }}</strong> and is read-only.
+            </div>
+          } @else if (editingId() && !isEditMode()) {
+            <div class="banner banner-info">
+              @if (isOwner()) {
+                This saved custom order is locked to prevent accidental changes. Click <strong>Edit Order</strong> above to modify price, quantity, or any detail.
+              } @else {
+                This saved custom order is read-only. Only the <strong>Owner</strong> can edit a saved custom order.
+              }
+            </div>
+          }
+
+          <!-- Payment Action after Price Finalization (PRICE_AGREED) -->
+          @if (selectedQuotation()?.quotationStatus === 'PRICE_AGREED' && !isEditMode() && permissions.has('quotations.create')) {
+            <div class="payment-choice-box">
+              <div>
+                <p class="eyebrow">READY FOR PAYMENT</p>
+                <h3>Proceed to Payment</h3>
+                <p>
+                  Final agreed price is <strong>{{ formatLkr(selectedQuotation()?.pricing?.agreedPrice) }}</strong>.
+                  Record at least the mandatory <strong>⅓ advance</strong> (or more / full amount) to confirm the order, issue a receipt, and send it to production tracking with the remaining balance.
+                </p>
+              </div>
+              <div class="payment-choice-actions">
+                <button type="button" class="primary" (click)="openFullPaymentFor(selectedQuotation()!)">
+                  Go to Payment →
+                </button>
+              </div>
+            </div>
+          }
+
+          <!-- Persisted Payment & Receipts Section (CONVERTED / Confirmed Orders) -->
+          @if (isConverted()) {
+            <div class="receipt-summary-box">
+              <div class="panel-heading compact-head">
+                <div>
+                  <p class="eyebrow">PAYMENT &amp; RECEIPTS</p>
+                  <h3>Confirmed Payment &amp; Workshop Tracking</h3>
+                </div>
+                @if (activeReceipt(); as rec) {
+                  <button type="button" class="primary" (click)="openReceiptScreen(rec)">Open Full Receipt</button>
+                }
+              </div>
+              @if (receiptLoading()) {
+                <p class="hint" style="padding: 14px 18px;">Loading saved payment receipt…</p>
+              } @else {
+                @if (activeReceipt(); as rec) {
+                <div class="receipt-grid-info">
+                  <div><small>WoodFlow Receipt #</small><strong>{{ rec.receiptNumber }}</strong></div>
+                  <div><small>Confirmed Order #</small><strong>{{ rec.orderNumber }}</strong></div>
+                  <div><small>Amount Paid</small><strong>{{ formatLkr(rec.amountPaid) }}</strong></div>
+                  <div><small>Remaining Balance</small><strong class="paid-zero">{{ formatLkr(rec.remainingBalance) }}</strong></div>
+                  <div><small>Payment Method</small><strong>{{ paymentMethodLabel(rec.paymentMethod) }}</strong></div>
+                  <div><small>Recorded By</small><strong>{{ rec.recordedByName }}</strong></div>
+                  <div><small>Payment Date</small><strong>{{ rec.paymentDate | date:'medium' }}</strong></div>
+                  <div>
+                    <small>Workshop / Order Tracking</small>
+                    <strong>{{ rec.linkedJobTicketNo || 'Created' }} · {{ stageLabel(rec.linkedJobStage) }}</strong>
+                  </div>
+                </div>
+                <div class="receipt-inline-actions">
+                  @if (permissions.has('production.view')) {
+                    <a class="link-btn" routerLink="/production">View in Workshop Board →</a>
+                  }
+                  <span class="wa-pill" [attr.data-wa]="rec.whatsappStatus">WhatsApp: {{ rec.whatsappStatus }}</span>
+                  @if (rec.whatsappShareUrl) {
+                    <button type="button" (click)="sendWhatsAppReceipt(rec)" [disabled]="whatsappBusy()">Send Receipt via WhatsApp</button>
+                  }
+                  <button type="button" (click)="retryWhatsAppReceipt(rec)" [disabled]="whatsappBusy()">Retry WhatsApp</button>
+                </div>
+                @if (rec.hasProofImage && rec.proofUrl) {
+                  <div class="proof-preview-strip">
+                    <img [src]="rec.proofUrl" alt="Uploaded bank or card terminal receipt" />
+                    <div>
+                      <p class="eyebrow">UPLOADED PROOF OF PAYMENT (SEPARATE FROM WOODFLOW RECEIPT)</p>
+                      <p><strong>{{ rec.proofFileName }}</strong></p>
+                      <a [href]="rec.proofUrl" target="_blank" rel="noopener noreferrer">Open full image ↗</a>
+                    </div>
+                  </div>
+                }
+                } @else {
+                  <p class="hint" style="padding: 14px 18px;">Payment receipt record is unavailable.</p>
+                }
+              }
+            </div>
+          }
+
+          <!-- Section 1: Customer Details -->
+          <fieldset [disabled]="isReadOnly() || saving()">
+            <legend>1. Customer Details</legend>
+            <div class="grid-2">
+              <label class="field">
+                <span>Customer Full Name *</span>
+                <input type="text" [ngModel]="customerName()" (ngModelChange)="customerName.set($event)" placeholder="e.g., Sunil Jayakody" />
+              </label>
+              <label class="field">
+                <span>Delivery Address</span>
+                <input type="text" [ngModel]="deliveryAddress()" (ngModelChange)="deliveryAddress.set($event)" placeholder="No 45, Pannipitiya Road, Kottawa" />
+              </label>
+            </div>
+
+            <div class="grid-3">
+              <label class="field">
+                <span>Primary Phone Number *</span>
+                <input type="tel" [ngModel]="primaryPhone()" (ngModelChange)="primaryPhone.set($event)" placeholder="0771234567" />
+              </label>
+              <label class="field">
+                <span>Secondary Phone Number</span>
+                <input type="tel" [ngModel]="secondaryPhone()" (ngModelChange)="secondaryPhone.set($event)" placeholder="Alternate phone number" />
+              </label>
+              <label class="field">
+                <span>WhatsApp Number</span>
+                <input type="tel" [ngModel]="whatsappNumber()" (ngModelChange)="whatsappNumber.set($event)" placeholder="Defaults to primary phone" />
+              </label>
+            </div>
+
+            <div class="grid-2">
+              <label class="field">
+                <span>Representative / Broker Name (Optional)</span>
+                <input type="text" maxlength="100" [ngModel]="representativeName()" (ngModelChange)="representativeName.set($event)" placeholder="Broker or representative who introduced the customer" />
+              </label>
+              <label class="field">
+                <span>Customer Notes</span>
+                <input type="text" [ngModel]="customerNotes()" (ngModelChange)="customerNotes.set($event)" placeholder="Delivery access or special customer preferences" />
+              </label>
+            </div>
+          </fieldset>
+
+          <!-- Section 2: Furniture Specifications -->
+          <fieldset [disabled]="isReadOnly() || saving()">
+            <legend>2. Furniture Specifications &amp; Sketch</legend>
+            <label class="field">
+              <span>Item Name (Optional — e.g., Study Table, Pantry Cupboard)</span>
+              <input
+                type="text"
+                maxlength="120"
+                [ngModel]="itemName()"
+                (ngModelChange)="itemName.set($event)"
+                placeholder="Leave blank to show category name only"
+              />
+            </label>
+            <div class="grid-3">
+              <label class="field">
+                <span>Furniture Category *</span>
+                <select [ngModel]="furnitureCategory()" (ngModelChange)="furnitureCategory.set($event)">
+                  @for (cat of categories(); track cat) {
+                    <option [value]="cat">{{ cat }}</option>
+                  }
+                </select>
+              </label>
+              <label class="field">
+                <span>Timber Type *</span>
+                <select [ngModel]="timberType()" (ngModelChange)="timberType.set($event)">
+                  @for (t of timberTypes(); track t) {
+                    <option [value]="t">{{ t }}</option>
+                  }
+                </select>
+              </label>
+              <label class="field">
+                <span>Quantity *</span>
+                <input type="number" min="1" max="500" [ngModel]="quantity()" (ngModelChange)="quantity.set(+$event)" />
+              </label>
+            </div>
+
+            <div class="grid-2">
+              <label class="field">
+                <span>Dimensions (Optional)</span>
+                <input type="text" [ngModel]="dimensionsSpec()" (ngModelChange)="dimensionsSpec.set($event)" placeholder='e.g., 72" x 60" x 24"' />
+              </label>
+              <label class="field">
+                <span>Sketch / Reference Image (PNG, JPG, WEBP · max 5 MB)</span>
+                <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onSketchSelected($event)" />
+              </label>
+            </div>
+
+            @if (pendingSketchPreview() || existingSketchUrl()) {
+              <div class="sketch-preview">
+                <img [src]="pendingSketchPreview() || existingSketchUrl()" alt="Custom furniture sketch preview" />
+                <small>{{ pendingSketchFile()?.name || existingSketchName() }}</small>
+              </div>
+            }
+
+            <label class="field">
+              <span>Furniture Description *</span>
+              <textarea rows="3" [ngModel]="furnitureDescription()" (ngModelChange)="furnitureDescription.set($event)" placeholder="Describe carvings, drawers, upholstery fabric, polish finish…"></textarea>
+            </label>
+            <label class="field">
+              <span>Design Notes</span>
+              <textarea rows="2" [ngModel]="designNotes()" (ngModelChange)="designNotes.set($event)" placeholder="Special workshop notes or customer customizations"></textarea>
+            </label>
+          </fieldset>
+
+          <!-- Section 3: Cost & Pricing Inputs -->
+          <fieldset [disabled]="isReadOnly() || saving()">
+            <legend>3. Estimated Costs (Per Unit) &amp; Pricing Rules</legend>
+            <p class="hint">Enter estimated costs per single unit — the system automatically multiplies by Quantity ({{ effectiveQuantity() }}). Profit is markup on total cost; optional tax (%) is applied first, then discount (%) on the taxed price.</p>
+            <div class="grid-2">
+              <label class="field">
+                <span>Raw Furniture Cost (Moratuwa, LKR)</span>
+                <input type="number" min="0" step="500" [ngModel]="rawMoratuwaCost()" (ngModelChange)="rawMoratuwaCost.set(+$event)" />
+              </label>
+              <label class="field">
+                <span>Delivery Cost (LKR)</span>
+                <input type="number" min="0" step="250" [ngModel]="deliveryCost()" (ngModelChange)="deliveryCost.set(+$event)" />
+              </label>
+              <label class="field">
+                <span>Finishing Cost (LKR)</span>
+                <input type="number" min="0" step="250" [ngModel]="finishingCost()" (ngModelChange)="finishingCost.set(+$event)" />
+              </label>
+              <label class="field">
+                <span>Other Applicable Costs (LKR)</span>
+                <input type="number" min="0" step="250" [ngModel]="otherCosts()" (ngModelChange)="otherCosts.set(+$event)" />
+              </label>
+            </div>
+
+            <div class="grid-3">
+              <label class="field">
+                <span>Profit Markup (%)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="500"
+                  step="0.5"
+                  [readonly]="!isOwner()"
+                  [disabled]="!isOwner()"
+                  [ngModel]="profitPercent()"
+                  (ngModelChange)="isOwner() && profitPercent.set(+$event)"
+                />
+                @if (isOwner()) {
+                  <small class="discount-help">Default is <b>{{ discountSettings().defaultProfitPercent }}%</b>. Only the Owner can change profit margin.</small>
+                } @else {
+                  <small class="discount-help">Locked at Owner's default (<b>{{ discountSettings().defaultProfitPercent }}%</b>). Only the Owner can edit profit margin.</small>
+                }
+              </label>
+              <label class="field">
+                <span>Optional Tax (%)</span>
+                <input type="number" min="0" max="100" step="0.5" [ngModel]="taxPercent()" (ngModelChange)="taxPercent.set(+$event)" />
+              </label>
+              <label class="field">
+                <span>Discount (%)</span>
+                <input
+                  type="number"
+                  [min]="allowedMinDiscount()"
+                  [max]="allowedMaxDiscount()"
+                  step="0.5"
+                  [ngModel]="discountPercent()"
+                  (ngModelChange)="discountPercent.set(+$event)"
+                />
+                @if (discountRangeError()) {
+                  <small class="field-error">{{ discountRangeError() }}</small>
+                } @else if (isOwner()) {
+                  <small class="discount-help">
+                    Owner can set <b>0%–50%</b> (current default: <b>{{ discountSettings().defaultDiscountPercent }}%</b>).
+                  </small>
+                } @else {
+                  <small class="discount-help">
+                    Default is <b>{{ discountSettings().defaultDiscountPercent }}%</b>. You can adjust by up to <b>±{{ discountSettings().assistantMaxDeltaPercent }}%</b> (<b>{{ allowedMinDiscount() }}% to {{ allowedMaxDiscount() }}%</b>).
+                  </small>
+                }
+              </label>
+            </div>
+
+            <div class="field-row agreed-row">
+              <label class="field grow">
+                <span>Final Agreed Price (LKR)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  [ngModel]="agreedPrice()"
+                  (ngModelChange)="agreedPrice.set($event === '' || $event === null ? null : +$event)"
+                  placeholder="Enter final price agreed with customer"
+                />
+              </label>
+              <button type="button" class="inline-btn" (click)="applySuggestedAsAgreed()">Use Suggested Price</button>
+            </div>
+          </fieldset>
+
+          @if (!isReadOnly()) {
+            <div class="form-actions">
+              <button type="button" (click)="cancelEdit()" [disabled]="saving()">
+                {{ editingId() ? 'Cancel Edit' : 'Cancel' }}
+              </button>
+              @if ((!editingId() && permissions.has('quotations.create')) || (editingId() && isOwner())) {
+                <button type="button" (click)="saveQuotation('DRAFT')" [disabled]="saving() || !!discountRangeError()">
+                  {{ saving() ? 'Saving…' : 'Save as Draft' }}
+                </button>
+                <button type="button" class="primary" (click)="saveQuotation('PRICE_AGREED')" [disabled]="saving() || !!discountRangeError()">
+                  {{ saving() ? 'Saving…' : 'Save with Agreed Price' }}
+                </button>
+              }
+              @if (editingId() && isOwner() && selectedQuotation()?.quotationStatus !== 'CANCELLED' && selectedQuotation()?.quotationStatus !== 'CONVERTED') {
+                <button type="button" class="danger" (click)="cancelCurrentOrder()" [disabled]="saving()">Cancel Order</button>
+              }
+              @if (editingId() && selectedQuotation()?.quotationStatus === 'DRAFT' && permissions.has('quotations.delete')) {
+                <button type="button" class="danger" (click)="deleteCurrentDraft()" [disabled]="saving()">Delete Draft</button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+
+      <!-- Live Cost Breakdown Sidebar -->
+      <aside class="panel summary-card">
+        <div class="panel-heading">
+          <h3>Live Cost Breakdown</h3>
+        </div>
+        <div class="summary-body">
+          <div class="sum-row"><span>Moratuwa Raw Cost (per unit)</span><strong>{{ formatLkr(rawMoratuwaCost()) }}</strong></div>
+          <div class="sum-row"><span>Delivery Cost (per unit)</span><strong>{{ formatLkr(deliveryCost()) }}</strong></div>
+          <div class="sum-row"><span>Finishing Cost (per unit)</span><strong>{{ formatLkr(finishingCost()) }}</strong></div>
+          <div class="sum-row"><span>Other Costs (per unit)</span><strong>{{ formatLkr(otherCosts()) }}</strong></div>
+          <div class="sum-row divider"><span>Unit Estimated Cost</span><strong>{{ formatLkr(unitEstimatedCost()) }}</strong></div>
+          <div class="sum-row"><span>Quantity</span><strong>× {{ effectiveQuantity() }}</strong></div>
+          <div class="sum-row divider"><span>Total Estimated Cost</span><strong>{{ formatLkr(totalEstimatedCost()) }}</strong></div>
+          <div class="sum-row"><span>After Profit Markup (+{{ profitPercent() }}%)</span><strong>{{ formatLkr(priceAfterProfit()) }}</strong></div>
+          <div class="sum-row"><span>Tax (+{{ taxPercent() }}%)</span><strong>{{ formatLkr(taxAmount()) }}</strong></div>
+          <div class="sum-row"><span>Price After Tax</span><strong>{{ formatLkr(priceAfterTax()) }}</strong></div>
+          <div class="sum-row discount"><span>Discount (-{{ discountPercent() }}%)</span><strong>-{{ formatLkr(discountAmount()) }}</strong></div>
+          <div class="sum-total">
+            <span>Suggested Selling Price</span>
+            <strong>{{ formatLkr(suggestedSellingPrice()) }}</strong>
+          </div>
+          <div class="sum-agreed">
+            <span>Final Agreed Price</span>
+            <strong>{{ formatLkr(agreedPrice()) }}</strong>
+          </div>
+          <div class="future-box">
+            @if (isConverted() && activeReceipt(); as rec) {
+              <p class="eyebrow">PAYMENT SUMMARY</p>
+              <p>Amount Paid: <strong>{{ formatLkr(rec.amountPaid) }}</strong></p>
+              <p>Remaining Balance: <strong [class.paid-zero]="rec.remainingBalance <= 0">{{ formatLkr(rec.remainingBalance) }}</strong></p>
+              <small>
+                {{ rec.remainingBalance <= 0 ? 'Fully Paid' : 'Advance Paid' }} · Receipt {{ rec.receiptNumber }}
+                @if (rec.linkedJobTicketNo) { · Workshop {{ rec.linkedJobTicketNo }} }
+              </small>
+            } @else if (selectedQuotation()?.quotationStatus === 'PRICE_AGREED') {
+              <p class="eyebrow">MANDATORY ⅓ ADVANCE</p>
+              <p>Minimum Advance: <strong>{{ formatLkr(previewMinDeposit()) }}</strong></p>
+              <small>Record at least the ⅓ advance (or full amount) via Go to Payment to confirm and send to workshop.</small>
+            } @else {
+              <p class="eyebrow">MANDATORY ⅓ ADVANCE</p>
+              <p>Estimated ⅓ Advance: <strong>{{ formatLkr(previewMinDeposit()) }}</strong></p>
+              <small>Minimum advance required once the customer agrees to the final price.</small>
+            }
+          </div>
+        </div>
+      </aside>
+    </div>
+  }
+
+  @if (showPaymentScreen()) {
+    @if (selectedQuotation(); as payOrder) {
+    <div class="panel payment-panel">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">CUSTOM ORDER PAYMENT · MANDATORY ⅓ ADVANCE OR FULL PAYMENT</p>
+          <h2>Record Custom Order Payment</h2>
+        </div>
+        <button type="button" (click)="closePaymentAndReceipt()" [disabled]="paymentSubmitting()">← Back to Custom Orders</button>
+      </div>
+
+      <div class="payment-body">
+        <div class="payment-review-grid">
+          <div><small>Order / Quotation Ref</small><strong>{{ payOrder.quotationNumber }}</strong></div>
+          <div><small>Item</small><strong>{{ payOrder.itemName ? (payOrder.furnitureCategory + ' — ' + payOrder.itemName) : payOrder.furnitureCategory }} ({{ payOrder.timberType }})</strong></div>
+          <div><small>Customer Name</small><strong>{{ payOrder.customerName }}</strong></div>
+          <div><small>Final Agreed Total</small><strong>{{ formatLkr(paymentAgreedTotal()) }}</strong></div>
+          <div><small>Mandatory ⅓ Advance (Minimum)</small><strong class="pay-highlight">{{ formatLkr(paymentMinAdvance()) }}</strong></div>
+          <div><small>Remaining Balance After Payment</small><strong [class.paid-zero]="paymentRemainingAfter() === 0">{{ formatLkr(paymentRemainingAfter()) }}</strong></div>
+          <div><small>Recorded By (Logged-In)</small><strong>{{ auth.user()?.fullName }}</strong></div>
+          <div><small>Date &amp; Time</small><strong>{{ paymentNowLabel() }}</strong></div>
+        </div>
+
+        <div class="upload-box">
+          <p class="field-heading">Choose Payment Amount *</p>
+          <div class="method-cards">
+            <button
+              type="button"
+              class="method-btn"
+              [class.active]="selectedPaymentMode() === 'ADVANCE'"
+              (click)="setPaymentToAdvance()"
+            >
+              <strong>Mandatory ⅓ Advance</strong>
+              <small>{{ formatLkr(paymentMinAdvance()) }} (Remaining: {{ formatLkr(paymentAgreedTotal() - paymentMinAdvance()) }})</small>
+            </button>
+            <button
+              type="button"
+              class="method-btn"
+              [class.active]="selectedPaymentMode() === 'CUSTOM'"
+              (click)="focusCustomAmount(payAmtInput)"
+            >
+              <strong>Custom Amount (≥ ⅓)</strong>
+              <small>Type any amount from {{ formatLkr(paymentMinAdvance()) }} up to full total</small>
+            </button>
+            <button
+              type="button"
+              class="method-btn"
+              [class.active]="selectedPaymentMode() === 'FULL'"
+              (click)="setPaymentToFull()"
+            >
+              <strong>Full Amount (100%)</strong>
+              <small>{{ formatLkr(paymentAgreedTotal()) }} (Remaining: Rs. 0.00)</small>
+            </button>
+          </div>
+
+          <div class="field-row" style="margin-top: 6px;">
+            <label class="field grow">
+              <span>Amount Paying Now (LKR) * · Minimum ⅓ Advance: {{ formatLkr(paymentMinAdvance()) }}</span>
+              <input
+                #payAmtInput
+                type="number"
+                [min]="paymentMinAdvance()"
+                [max]="paymentAgreedTotal()"
+                step="500"
+                [ngModel]="paymentAmountInput()"
+                (ngModelChange)="onPaymentAmountChange(+$event)"
+              />
+              @if (paymentAmountError()) {
+                <small class="field-error">{{ paymentAmountError() }}</small>
+              } @else {
+                <small class="discount-help">
+                  Paying <b>{{ formatLkr(paymentAmountInput()) }}</b> now — remaining balance <b>{{ formatLkr(paymentRemainingAfter()) }}</b> is deducted automatically and sent to production tracking.
+                </small>
+              }
+            </label>
+            <button type="button" class="disabled-plan-btn" disabled title="Subsequent installment payments will be added in the next feature.">
+              Later Installments · Coming soon
+            </button>
+          </div>
+        </div>
+
+        <div class="method-section">
+          <p class="field-heading">Select Payment Method *</p>
+          <div class="method-cards">
+            <button type="button" class="method-btn" [class.active]="paymentMethod() === 'CASH'" (click)="paymentMethod.set('CASH')">
+              <strong>Cash</strong>
+              <small>No receipt upload required</small>
+            </button>
+            <button type="button" class="method-btn" [class.active]="paymentMethod() === 'CARD'" (click)="paymentMethod.set('CARD')">
+              <strong>Card</strong>
+              <small>Optional terminal slip image</small>
+            </button>
+            <button type="button" class="method-btn" [class.active]="paymentMethod() === 'BANK_TRANSFER'" (click)="paymentMethod.set('BANK_TRANSFER')">
+              <strong>Bank Transfer</strong>
+              <small>Bank receipt image required</small>
+            </button>
+          </div>
+        </div>
+
+        <label class="field">
+          <span>Payment Reference Number (Optional)</span>
+          <input
+            type="text"
+            maxlength="50"
+            [ngModel]="paymentReference()"
+            (ngModelChange)="paymentReference.set($event)"
+            placeholder="e.g., Bank slip reference or terminal approval code (never enter card numbers/CVV/PIN)"
+          />
+        </label>
+
+        @if (paymentMethod() === 'CASH') {
+          <div class="banner banner-info">No receipt upload is required for cash payments.</div>
+        } @else {
+          <div class="upload-box">
+            <label class="field">
+              <span>
+                @if (paymentMethod() === 'BANK_TRANSFER') {
+                  Upload Bank Payment Receipt Image * (Required · PNG, JPG, WEBP · max 5 MB)
+                } @else {
+                  Upload Card Terminal Receipt Image (Optional · PNG, JPG, WEBP · max 5 MB — do not enter card numbers, CVV, or PIN)
+                }
+              </span>
+              <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onPaymentProofSelected($event)" />
+            </label>
+            @if (paymentProofPreview()) {
+              <div class="sketch-preview">
+                <img [src]="paymentProofPreview()" alt="Payment receipt preview" />
+                <small>{{ paymentProofFile()?.name }}</small>
+              </div>
+            }
+          </div>
+        }
+
+        <label class="confirm-check">
+          <input type="checkbox" [ngModel]="paymentConfirmed()" (ngModelChange)="paymentConfirmed.set($event)" />
+          <span>
+            I confirm that Wimalasiri Furniture has received
+            <strong>{{ formatLkr(paymentAmountInput()) }}</strong> via
+            <strong>{{ paymentMethodLabel(paymentMethod()) }}</strong>
+            (Remaining balance: <strong>{{ formatLkr(paymentRemainingAfter()) }}</strong>).
+          </span>
+        </label>
+
+        <div class="form-actions">
+          <button type="button" (click)="closePaymentAndReceipt()" [disabled]="paymentSubmitting()">Cancel</button>
+          <button
+            type="button"
+            class="primary"
+            (click)="submitFullPayment()"
+            [disabled]="paymentSubmitting() || !paymentConfirmed() || !!paymentAmountError() || (paymentMethod() === 'BANK_TRANSFER' && !paymentProofFile())"
+          >
+            {{ paymentSubmitting() ? 'Recording Payment & Confirming Order…' : 'Confirm Payment & Send to Production' }}
+          </button>
+        </div>
+      </div>
+    </div>
+    }
+  }
+
+  @if (showReceiptScreen()) {
+    @if (activeReceipt(); as rec) {
+    <div class="receipt-screen">
+      <div class="panel official-receipt">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">WIMALASIRI FURNITURE · OFFICIAL PAYMENT RECEIPT</p>
+            <h2>Receipt {{ rec.receiptNumber }}</h2>
+          </div>
+          <div class="header-actions no-print">
+            <button type="button" (click)="printReceipt()">Print Receipt</button>
+            <button type="button" class="primary" (click)="closePaymentAndReceipt()">← Back to Custom Orders</button>
+          </div>
+        </div>
+
+        <div class="receipt-body">
+          <div class="receipt-status-strip">
+            <span class="badge" data-status="CONVERTED">
+              {{ rec.paymentStatus }} · {{ rec.remainingBalance <= 0 ? 'FULLY PAID' : 'ADVANCE PAID' }}
+            </span>
+            <span>Order Status: <strong>{{ rec.orderStatus }}</strong></span>
+            <span>Workshop Job: <strong>{{ rec.linkedJobTicketNo || 'Created' }} ({{ stageLabel(rec.linkedJobStage) }})</strong></span>
+          </div>
+
+          <div class="receipt-grid-info">
+            <div><small>Receipt Number</small><strong>{{ rec.receiptNumber }}</strong></div>
+            <div><small>Confirmed Order Reference</small><strong>{{ rec.orderNumber }}</strong></div>
+            <div><small>Customer Name</small><strong>{{ rec.customerName }}</strong></div>
+            <div><small>Final Order Total</small><strong>{{ formatLkr(rec.finalOrderTotal) }}</strong></div>
+            <div><small>Amount Paid</small><strong class="pay-highlight">{{ formatLkr(rec.amountPaid) }}</strong></div>
+            <div><small>Remaining Balance</small><strong class="paid-zero">{{ formatLkr(rec.remainingBalance) }}</strong></div>
+            <div><small>Payment Method</small><strong>{{ paymentMethodLabel(rec.paymentMethod) }}</strong></div>
+            <div><small>Payment Date &amp; Time</small><strong>{{ rec.paymentDate | date:'medium' }}</strong></div>
+            <div><small>Recorded By</small><strong>{{ rec.recordedByName }}</strong></div>
+            <div><small>Payment Status</small><strong>{{ rec.paymentStatus }}</strong></div>
+          </div>
+
+          <div class="whatsapp-box no-print">
+            <div>
+              <p class="eyebrow">WHATSAPP RECEIPT DELIVERY (MEMBER 10 BRIDGE)</p>
+              <p>Status: <span class="wa-pill" [attr.data-wa]="rec.whatsappStatus">{{ rec.whatsappStatus }}</span>
+                @if (rec.whatsappNotice) { · {{ rec.whatsappNotice }} }
+              </p>
+            </div>
+            <div class="header-actions">
+              @if (rec.whatsappShareUrl) {
+                <button type="button" class="primary" (click)="sendWhatsAppReceipt(rec)" [disabled]="whatsappBusy()">
+                  Send Receipt via WhatsApp
+                </button>
+              }
+              <button type="button" (click)="retryWhatsAppReceipt(rec)" [disabled]="whatsappBusy()">
+                Retry WhatsApp
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      @if (rec.hasProofImage && rec.proofUrl) {
+        <div class="panel proof-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">UPLOADED PROOF OF PAYMENT</p>
+              <h3>{{ paymentMethodLabel(rec.paymentMethod) }} Receipt Image ({{ rec.proofFileName }})</h3>
+            </div>
+            <a class="link-btn" [href]="rec.proofUrl" target="_blank" rel="noopener noreferrer">Open Full Size ↗</a>
+          </div>
+          <div class="proof-image-wrap">
+            <img [src]="rec.proofUrl" alt="Uploaded bank or card terminal receipt" />
+          </div>
+        </div>
+      }
+    </div>
+    }
+  }
+
+  @if (showDiscountModal() && isOwner()) {
+    <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Owner Pricing and Discount Policy">
+      <div class="modal-card">
+        <h3>Owner Pricing &amp; Discount Policy</h3>
+        <p>Set the default profit margin (Owner only) and default discount, plus the percentage-point range (1–5) Sales Assistants may adjust discount above or below the default.</p>
+        <label class="field">
+          <span>Default Profit Margin (%) · 0 to 500 (Owner Only)</span>
+          <input type="number" min="0" max="500" step="0.5" [ngModel]="policyDefaultProfit()" (ngModelChange)="policyDefaultProfit.set(+$event)" />
+        </label>
+        <label class="field">
+          <span>Default Discount (%) · 0 to 50</span>
+          <input type="number" min="0" max="50" step="0.5" [ngModel]="policyDefaultDiscount()" (ngModelChange)="policyDefaultDiscount.set(+$event)" />
+        </label>
+        <label class="field">
+          <span>Assistant Permitted Discount Adjustment (± percentage points · 1 to 5)</span>
+          <input type="number" min="1" max="5" step="0.5" [ngModel]="policyAssistantDelta()" (ngModelChange)="policyAssistantDelta.set(+$event)" />
+        </label>
+        <div class="form-actions">
+          <button type="button" (click)="showDiscountModal.set(false)">Cancel</button>
+          <button type="button" class="primary" (click)="saveDiscountPolicy()" [disabled]="saving()">Save Policy</button>
+        </div>
+      </div>
+    </div>
+  }
+  <app-user-feedback-dialog />
+</section>

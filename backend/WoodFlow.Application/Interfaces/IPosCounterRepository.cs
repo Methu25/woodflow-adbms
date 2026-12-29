@@ -42,6 +42,6 @@ public interface IPosCounterRepository
     Task<PosWriteResult<ShowroomInvoiceRecord>> CreateInvoiceAsync(int actorId, string actorName, PosComputedCheckout checkout, CancellationToken ct);
     Task<PosWriteResult<ShowroomInvoiceRecord>> VoidOrRefundInvoiceAsync(int actorId, string actorName, int invoiceId, string reason, IReadOnlyCollection<int>? itemIds, CancellationToken ct);
     Task<PosTillSessionRecord> GetTillSessionAsync(DateOnly date, CancellationToken ct);
-    Task<PosTillSessionRecord> SaveTillCountAsync(DateOnly date, TillDenominationRequest request, CancellationToken ct);
+    Task<PosTillSessionRecord> SaveTillCountAsync(int actorId, DateOnly date, TillDenominationRequest request, CancellationToken ct);
     Task<PosWriteResult<PosTillSessionRecord>> CloseTillDayAsync(int actorId, string actorName, DateOnly date, CloseTillDayRequest request, CancellationToken ct);
 }

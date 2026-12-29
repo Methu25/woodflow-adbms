@@ -195,6 +195,15 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
         r.IsDBNull(17) ? null : r.GetFieldValue<DateTimeOffset>(17)
     );
 
+    private static async Task SetManualMovementAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        bool enabled, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand(
+            "SELECT set_config('app.audit_inventory_source', @source, true)", connection, transaction);
+        command.Parameters.AddWithValue("source", enabled ? "MANUAL" : "");
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
     public async Task<IReadOnlyList<FinishedFurnitureItem>> ListItemsAsync(string? category, string? search, bool includeInactive, CancellationToken ct)
     {
         await using var connection = await database.OpenAsync(ct);
@@ -258,6 +267,7 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
         await using var connection = await database.OpenAsync(ct);
         await EnsureExtendedSchemaAsync(connection, ct);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await FinancialAuditContext.SetAsync(connection, transaction, actorId, ct);
 
         await using (var dupCmd = new NpgsqlCommand(
             "SELECT EXISTS(SELECT 1 FROM public.finished_furniture WHERE lower(sku_code) = lower(@sku))",
@@ -313,7 +323,9 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
             movCmd.Parameters.AddWithValue("qty", request.CurrentStock);
             movCmd.Parameters.AddWithValue("refId", $"INIT-{request.SkuCode} · {actorName}");
             movCmd.Parameters.AddWithValue("actorId", actorId);
+            await SetManualMovementAsync(connection, transaction, true, ct);
             await movCmd.ExecuteNonQueryAsync(ct);
+            await SetManualMovementAsync(connection, transaction, false, ct);
         }
 
         var created = await FindByIdInternalAsync(connection, transaction, productId, ct);
@@ -327,6 +339,7 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
         await using var connection = await database.OpenAsync(ct);
         await EnsureExtendedSchemaAsync(connection, ct);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await FinancialAuditContext.SetAsync(connection, transaction, actorId, ct);
 
         var existing = await FindByIdInternalAsync(connection, transaction, productId, ct);
         if (existing is null)
@@ -396,7 +409,9 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
             movCmd.Parameters.AddWithValue("after", request.CurrentStock);
             movCmd.Parameters.AddWithValue("refId", $"SPEC-{request.SkuCode} · {actorName}");
             movCmd.Parameters.AddWithValue("actorId", actorId);
+            await SetManualMovementAsync(connection, transaction, true, ct);
             await movCmd.ExecuteNonQueryAsync(ct);
+            await SetManualMovementAsync(connection, transaction, false, ct);
         }
 
         var updated = await FindByIdInternalAsync(connection, transaction, productId, ct);
@@ -494,6 +509,7 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
         await using var connection = await database.OpenAsync(ct);
         await EnsureExtendedSchemaAsync(connection, ct);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        await FinancialAuditContext.SetAsync(connection, transaction, actorId, ct);
 
         var item = await FindByIdInternalAsync(connection, transaction, request.ProductId, ct);
         if (item is null)
@@ -537,11 +553,13 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
         movCmd.Parameters.AddWithValue("actorId", actorId);
         movCmd.Parameters.AddWithValue("notes", (object?)request.Notes ?? DBNull.Value);
 
+        await SetManualMovementAsync(connection, transaction, true, ct);
         await using var reader = await movCmd.ExecuteReaderAsync(ct);
         await reader.ReadAsync(ct);
         var movId = reader.GetInt64(0);
         var createdAt = reader.GetFieldValue<DateTimeOffset>(1);
         await reader.CloseAsync();
+        await SetManualMovementAsync(connection, transaction, false, ct);
 
         await transaction.CommitAsync(ct);
 
@@ -557,6 +575,7 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
         await using var connection = await database.OpenAsync(ct);
         await EnsureExtendedSchemaAsync(connection, ct);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        await FinancialAuditContext.SetAsync(connection, transaction, actorId, ct);
 
         var sessionCode = string.IsNullOrWhiteSpace(request.SessionCode)
             ? $"AUD-{DateTimeOffset.UtcNow:yyyy-MM}"
@@ -605,7 +624,9 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
                 movCmd.Parameters.AddWithValue("refId", $"{sessionCode} · {actorName}");
                 movCmd.Parameters.AddWithValue("actorId", actorId);
                 movCmd.Parameters.AddWithValue("notes", auditItem.Reason.Trim());
+                await SetManualMovementAsync(connection, transaction, true, ct);
                 await movCmd.ExecuteNonQueryAsync(ct);
+                await SetManualMovementAsync(connection, transaction, false, ct);
             }
 
             var refreshed = await FindByIdInternalAsync(connection, transaction, existing.ProductId, ct);

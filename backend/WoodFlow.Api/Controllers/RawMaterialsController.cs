@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WoodFlow.Application.DTOs;
@@ -91,9 +92,13 @@ public sealed class RawMaterialsController(RawMaterialService service) : Control
         [FromBody] PostGoodsReceiptRequest request,
         CancellationToken ct)
     {
+        if (User.Identity?.IsAuthenticated != true ||
+            !int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId <= 0)
+            return Forbid();
+
         try
         {
-            var grn = await service.PostGoodsReceiptAsync(request, ct);
+            var grn = await service.PostGoodsReceiptAsync(actorId, request, ct);
             return Ok(grn);
         }
         catch (ArgumentException ex)
@@ -123,9 +128,13 @@ public sealed class RawMaterialsController(RawMaterialService service) : Control
         [FromBody] IssueMaterialRequest request,
         CancellationToken ct)
     {
+        if (User.Identity?.IsAuthenticated != true ||
+            !int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId <= 0)
+            return Forbid();
+
         try
         {
-            var issued = await service.IssueMaterialToJobAsync(request, ct);
+            var issued = await service.IssueMaterialToJobAsync(actorId, request, ct);
             return Ok(issued);
         }
         catch (ArgumentException ex)

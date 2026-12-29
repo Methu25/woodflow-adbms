@@ -113,9 +113,12 @@ public sealed class RecoveryRepository(Database database, IPasswordService passw
                 processed_by_owner_id=CASE WHEN @deny THEN @actor ELSE NULL END,
                 processed_at=CASE WHEN @deny THEN clock_timestamp() ELSE NULL END
             WHERE requester_user_id=@user AND status='PENDING' AND expires_at>clock_timestamp()
+            RETURNING request_id
             """, ("user", userId.Value), ("actor", actorId), ("deny", deny));
-        var changed = await update.ExecuteNonQueryAsync(ct) == 1;
-        // Future audit integration point only. No audit module is implemented here.
+        var requestId = await update.ExecuteScalarAsync(ct) as Guid?;
+        var changed = requestId.HasValue;
+        if (deny && requestId is Guid deniedId)
+            await RecordDecisionAsync(c, t, actorId, userId.Value, deniedId, false, ct);
         await t.CommitAsync(ct);
         return changed ? RecoveryError.None : RecoveryError.Conflict;
     }
@@ -207,10 +210,16 @@ public sealed class RecoveryRepository(Database database, IPasswordService passw
             ("version", actor!.AuthVersion));
         update.Parameters.Add("hash", NpgsqlTypes.NpgsqlDbType.Bytea).Value = (object?)codeHash ?? DBNull.Value;
         if (await update.ExecuteScalarAsync(ct) is not DateTime expires) return new(Error: RecoveryError.Conflict);
-        // Future audit integration point: actorId, id, decision; never include code/hash/password.
+        await RecordDecisionAsync(c, t, actorId, targetId, id, codeHash is not null, ct);
         await t.CommitAsync(ct);
         return new(new DateTimeOffset(expires));
     }
+
+    private static Task RecordDecisionAsync(NpgsqlConnection c, NpgsqlTransaction t, int actorId,
+        int targetId, Guid requestId, bool approved, CancellationToken ct) =>
+        SecurityAuditRepository.WriteAsync(c, t, approved ? "RECOVERY_APPROVED" : "RECOVERY_DENIED",
+            "users", actorId, targetId, ct,
+            afterJson: System.Text.Json.JsonSerializer.Serialize(new { request_id = requestId }));
 
     public async Task<bool> CompleteAsync(byte[] codeHash, string passwordHash, CancellationToken ct)
     {
@@ -219,8 +228,9 @@ public sealed class RecoveryRepository(Database database, IPasswordService passw
         await LockAsync(c, t, ct);
         Guid id;
         int userId, ownerId;
+        int? approverId;
         await using (var query = Command(c, t, """
-            SELECT request_id,requester_user_id,selected_owner_id FROM public.password_recovery_requests
+            SELECT request_id,requester_user_id,selected_owner_id,processed_by_owner_id FROM public.password_recovery_requests
             WHERE code_hash=@hash AND status='APPROVED' AND consumed_at IS NULL
                 AND expires_at>clock_timestamp() FOR UPDATE
             """, ("hash", codeHash)))
@@ -228,6 +238,7 @@ public sealed class RecoveryRepository(Database database, IPasswordService passw
         {
             if (!await r.ReadAsync(ct)) { await r.DisposeAsync(); await t.CommitAsync(ct); return false; }
             id = r.GetGuid(0); userId = r.GetInt32(1); ownerId = r.GetInt32(2);
+            approverId = r.IsDBNull(3) ? null : r.GetInt32(3);
         }
         if (!Eligible(await UserAsync(c, t, userId, ct)) || !Owner(await UserAsync(c, t, ownerId, ct))) return false;
         await using var consume = Command(c, t, """
@@ -240,7 +251,9 @@ public sealed class RecoveryRepository(Database database, IPasswordService passw
             "UPDATE public.users SET password_hash=@password,auth_version=auth_version+1 WHERE user_id=@user",
             ("password", passwordHash), ("user", userId));
         await update.ExecuteNonQueryAsync(ct);
-        // Future audit integration point inside the transaction. No automatic sign-in or bootstrap changes.
+        // Recovery proves possession of a code, not an authenticated session.
+        await SecurityAuditRepository.WriteAsync(c, t, "PASSWORD_RESET", "users", null, userId, ct,
+            afterJson: System.Text.Json.JsonSerializer.Serialize(new { request_id = id, approved_by_owner_id = approverId }));
         await t.CommitAsync(ct);
         return true;
     }

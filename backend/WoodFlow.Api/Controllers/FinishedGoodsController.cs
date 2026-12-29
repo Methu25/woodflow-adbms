@@ -40,13 +40,13 @@ public sealed class FinishedGoodsController(FinishedFurnitureService service) : 
     [HttpPost]
     [RequestSizeLimit(16384)]
     public async Task<IActionResult> Create(UpsertFinishedFurnitureRequest request, CancellationToken ct) =>
-        MapResult(await service.CreateItemAsync(ActorId, ActorName, request, ct), created: true);
+        VerifiedActorId is not int actor ? Forbid() : MapResult(await service.CreateItemAsync(actor, ActorName, request, ct), created: true);
 
     [Authorize(Policy = "inventory.edit")]
     [HttpPut("{id:int:min(1)}")]
     [RequestSizeLimit(16384)]
     public async Task<IActionResult> Update(int id, UpsertFinishedFurnitureRequest request, CancellationToken ct) =>
-        MapResult(await service.UpdateItemAsync(ActorId, ActorName, id, request, ct));
+        VerifiedActorId is not int actor ? Forbid() : MapResult(await service.UpdateItemAsync(actor, ActorName, id, request, ct));
 
     [Authorize(Policy = "inventory.delete")]
     [HttpDelete("{id:int:min(1)}")]
@@ -72,13 +72,13 @@ public sealed class FinishedGoodsController(FinishedFurnitureService service) : 
     [HttpPost("movements")]
     [RequestSizeLimit(8192)]
     public async Task<IActionResult> RecordMovement(RecordStockMovementRequest request, CancellationToken ct) =>
-        MapResult(await service.RecordMovementAsync(ActorId, ActorName, request, ct));
+        VerifiedActorId is not int actor ? Forbid() : MapResult(await service.RecordMovementAsync(actor, ActorName, request, ct));
 
     [Authorize(Policy = "inventory.edit")]
     [HttpPost("audit")]
     [RequestSizeLimit(32768)]
     public async Task<IActionResult> ApplyAudit(ApplyStockAuditRequest request, CancellationToken ct) =>
-        MapResult(await service.ApplyStockAuditAsync(ActorId, ActorName, request, ct));
+        VerifiedActorId is not int actor ? Forbid() : MapResult(await service.ApplyStockAuditAsync(actor, ActorName, request, ct));
 
     [Authorize(Policy = "inventory.view")]
     [HttpGet("categories")]
@@ -115,6 +115,9 @@ public sealed class FinishedGoodsController(FinishedFurnitureService service) : 
         var count = await service.RequestBatchRestockAsync(ActorId, ActorName, ct);
         return Ok(new { updatedCount = count, message = $"Batch restock request submitted for {count} low-stock showroom SKUs." });
     }
+
+    private int? VerifiedActorId => User.Identity?.IsAuthenticated == true &&
+        int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id > 0 ? id : null;
 
     private int ActorId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 1;
     private string ActorName => User.FindFirstValue(ClaimTypes.Name) ?? "P Rejishanth";

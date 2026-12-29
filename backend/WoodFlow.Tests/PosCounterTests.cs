@@ -16,6 +16,30 @@ namespace WoodFlow.Tests;
 // Verifies Showroom POS & Counter Billing RBAC, CSRF, Owner-only discount/void rules, 0-stock rollback, and Till Closing variance/locking.
 public sealed class PosCounterTests
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData("invalid")]
+    [InlineData("0")]
+    public async Task FinancialWritesRejectInvalidActorBeforeCallingService(string? identifier)
+    {
+        var identity = new System.Security.Claims.ClaimsIdentity("test");
+        if (identifier is not null)
+            identity.AddClaim(new(System.Security.Claims.ClaimTypes.NameIdentifier, identifier));
+        var context = new Microsoft.AspNetCore.Mvc.ControllerContext {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext {
+                User = new System.Security.Claims.ClaimsPrincipal(identity)
+            }
+        };
+        var pos = new WoodFlow.Api.Controllers.PosCounterController(null!) { ControllerContext = context };
+        var advances = new WoodFlow.Api.Controllers.EmployeeAdvancesController(null!) { ControllerContext = context };
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await pos.CreateInvoice(null!, default));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await pos.UpdateTillCount(null!, default));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await pos.CloseTillDay(null!, default));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await pos.VoidOrRefundInvoice(1, null!, default));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await advances.IssueAdvance(null!, default));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await advances.SettleAdvance(null!, default));
+    }
+
     private const string Password = "Pos counter test password 42!";
 
     private static async Task<string> Csrf(HttpClient client)
@@ -315,7 +339,7 @@ public sealed class PosCounterTests
 
         public Task<PosTillSessionRecord> GetTillSessionAsync(DateOnly date, CancellationToken ct) => Task.FromResult(_till);
 
-        public Task<PosTillSessionRecord> SaveTillCountAsync(DateOnly date, TillDenominationRequest r, CancellationToken ct)
+        public Task<PosTillSessionRecord> SaveTillCountAsync(int actorId, DateOnly date, TillDenominationRequest r, CancellationToken ct)
         {
             var counted = (r.Notes5000Count * 5000m) + (r.Notes1000Count * 1000m) + (r.Notes500Count * 500m) + (r.Notes100Count * 100m) + (r.Coins50Count * 50m);
             _till = _till with

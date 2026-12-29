@@ -38,7 +38,8 @@ public sealed class EmployeeAdvancesController(EmployeeAdvanceService service) :
     [RequestSizeLimit(16384)]
     public async Task<IActionResult> IssueAdvance(IssueEmployeeAdvanceRequest request, CancellationToken ct)
     {
-        var result = await service.IssueAdvanceAsync(ActorId, ActorName, request, ct);
+        if (ActorId is not int actor) return Forbid();
+        var result = await service.IssueAdvanceAsync(actor, ActorName, request, ct);
         return result.Error switch
         {
             EmployeeAdvanceWriteError.None => StatusCode(201, result.Data),
@@ -54,7 +55,8 @@ public sealed class EmployeeAdvancesController(EmployeeAdvanceService service) :
     [RequestSizeLimit(8192)]
     public async Task<IActionResult> SettleAdvance(SettleEmployeeAdvanceRequest request, CancellationToken ct)
     {
-        var result = await service.SettleAdvanceAsync(ActorId, ActorName, request, ct);
+        if (ActorId is not int actor) return Forbid();
+        var result = await service.SettleAdvanceAsync(actor, ActorName, request, ct);
         return result.Error switch
         {
             EmployeeAdvanceWriteError.None => Ok(result.Data),
@@ -63,6 +65,6 @@ public sealed class EmployeeAdvancesController(EmployeeAdvanceService service) :
         };
     }
 
-    private int ActorId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 1;
-    private string ActorName => User.FindFirstValue(ClaimTypes.Name) ?? "SM Asfaq";
+    private int? ActorId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id > 0 ? id : null;
+    private string ActorName => User.FindFirstValue(ClaimTypes.Name) ?? string.Empty;
 }

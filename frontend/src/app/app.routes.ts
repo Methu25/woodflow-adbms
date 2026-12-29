@@ -116,6 +116,18 @@ export const routes: Routes = [
         loadComponent: () => import('./features/raw-materials/restock-grn/restock-grn.component').then(m => m.RestockGrnComponent),
       },
       {
+        path: 'inventory/raw-materials/consumption',
+        canActivate: [permissionGuard], data: { permission: 'inventory.view' },
+        title: 'Workshop Consumption Log | WoodFlow',
+        loadComponent: () => import('./features/raw-materials/consumption-log/consumption-log.component').then(m => m.ConsumptionLogComponent),
+      },
+      {
+        path: 'inventory/raw-materials/reorder',
+        canActivate: [permissionGuard], data: { permission: 'inventory.view' },
+        title: 'Low-Stock Reorder Queue | WoodFlow',
+        loadComponent: () => import('./features/raw-materials/low-stock-reorder/low-stock-reorder.component').then(m => m.LowStockReorderComponent),
+      },
+      {
         path: 'inventory/suppliers',
         canActivate: [permissionGuard], data: { permission: 'inventory.view' },
         title: 'Approved Suppliers Directory | WoodFlow',

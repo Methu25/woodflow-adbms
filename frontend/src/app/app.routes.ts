@@ -16,6 +16,10 @@ export const routes: Routes = [
     loadComponent: () => import('./layouts/shell/shell.component').then(m => m.ShellComponent),
     children: [
       {
+        path: 'users/notifications', title: 'Notifications | WoodFlow', canActivate: [ownerGuard],
+        loadComponent: () => import('./features/notifications/notifications.component').then(m => m.OwnerNotificationsComponent),
+      },
+      {
         path: 'users/audit-logs', title: 'Audit Logs | WoodFlow', canActivate: [ownerGuard],
         loadComponent: () => import('./features/audit-logs/audit-logs.component').then(m => m.AuditLogsComponent),
       },
@@ -140,6 +144,18 @@ export const routes: Routes = [
         canActivate: [permissionGuard], data: { permission: 'sales.view' },
         title: 'Till Closing | WoodFlow',
         loadComponent: () => import('./features/pos/till-closing.component').then(m => m.TillClosingComponent),
+      },
+      {
+        path: 'quotations',
+        canActivate: [permissionGuard], data: { permission: 'quotations.view' },
+        title: 'Custom Orders | WoodFlow',
+        loadComponent: () => import('./features/custom-quotations/custom-quotations.component').then(m => m.CustomQuotationsComponent),
+      },
+      {
+        path: 'custom-orders',
+        canActivate: [permissionGuard], data: { permission: 'quotations.view' },
+        title: 'Custom Orders | WoodFlow',
+        loadComponent: () => import('./features/custom-quotations/custom-quotations.component').then(m => m.CustomQuotationsComponent),
       },
       {
         path: 'pos',

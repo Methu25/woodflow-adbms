@@ -136,5 +136,83 @@ public static class InstallmentPlanCalculator
             ? CollectionEarly
             : CollectionKeepInShop;
 
+    public static string ComputeScheduleDisplayStatus(string itemStatus, DateOnly dueDate, DateOnly today)
+    {
+        if (string.Equals(itemStatus, "PAID", StringComparison.OrdinalIgnoreCase))
+            return "PAID";
+        if (dueDate < today)
+            return string.Equals(itemStatus, "PARTIAL", StringComparison.OrdinalIgnoreCase)
+                ? "OVERDUE_PARTIAL"
+                : "OVERDUE";
+        if (string.Equals(itemStatus, "PARTIAL", StringComparison.OrdinalIgnoreCase))
+            return "PARTIALLY_PAID";
+        return dueDate == today ? "DUE" : "UPCOMING";
+    }
+
+    public static PaymentAllocationPreviewDto PreviewPaymentAllocation(
+        decimal amountPaid,
+        decimal remainingBalance,
+        string collectionOption,
+        decimal completionDiscountAmount,
+        bool completionDiscountAlreadyApplied,
+        IReadOnlyList<InstallmentScheduleItemDto> schedule,
+        DateOnly today)
+    {
+        var amount = Round2(Math.Max(0m, amountPaid));
+        var rem = Round2(Math.Max(0m, remainingBalance));
+        var (eligibleDiscount, finalDue) = CalculateFinalSettlement(
+            rem, collectionOption, completionDiscountAmount, completionDiscountAlreadyApplied);
+
+        var isFinal = amount > 0m && amount == finalDue;
+        var appliedDiscount = isFinal ? eligibleDiscount : 0m;
+        var newRem = isFinal ? 0m : Round2(Math.Max(0m, rem - amount));
+
+        var toAllocate = amount;
+        var discToAllocate = appliedDiscount;
+        var steps = new List<PaymentAllocationStepDto>();
+
+        foreach (var item in schedule.OrderBy(s => s.InstallmentNumber))
+        {
+            if (string.Equals(item.ItemStatus, "PAID", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (toAllocate <= 0m && discToAllocate <= 0m)
+                break;
+
+            var itemRem = Round2(Math.Max(0m, item.ScheduledAmount - item.PaidAmount - item.DiscountAppliedAmount));
+            if (itemRem <= 0m) continue;
+
+            var applyCash = Math.Min(itemRem, toAllocate);
+            toAllocate = Round2(toAllocate - applyCash);
+            itemRem = Round2(itemRem - applyCash);
+
+            var applyDisc = 0m;
+            if (itemRem > 0m && discToAllocate > 0m)
+            {
+                applyDisc = Math.Min(itemRem, discToAllocate);
+                discToAllocate = Round2(discToAllocate - applyDisc);
+                itemRem = Round2(itemRem - applyDisc);
+            }
+
+            var rawStatus = itemRem <= 0m ? "PAID" : "PARTIAL";
+            steps.Add(new PaymentAllocationStepDto(
+                InstallmentNumber: item.InstallmentNumber,
+                DueDate: item.DueDate,
+                ScheduledAmount: item.ScheduledAmount,
+                PreviouslyPaid: item.PaidAmount,
+                AppliedAmount: applyCash,
+                DiscountApplied: applyDisc,
+                RemainingAfter: itemRem,
+                ResultingStatus: ComputeScheduleDisplayStatus(rawStatus, item.DueDate, today)));
+        }
+
+        return new PaymentAllocationPreviewDto(
+            AmountPaid: amount,
+            CompletionDiscountApplied: appliedDiscount,
+            CurrentRemainingBalance: rem,
+            NewRemainingBalance: newRem,
+            WillCompleteAgreement: isFinal,
+            Allocations: steps);
+    }
+
     private static decimal Round2(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 }

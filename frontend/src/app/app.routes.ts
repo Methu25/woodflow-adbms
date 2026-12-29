@@ -158,6 +158,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/custom-quotations/custom-quotations.component').then(m => m.CustomQuotationsComponent),
       },
       {
+        path: 'installments',
+        canActivate: [permissionGuard], data: { permission: 'installments.view' },
+        title: 'Installment Payments | WoodFlow',
+        loadComponent: () => import('./features/installments/installments.component').then(m => m.InstallmentsComponent),
+      },
+      {
         path: 'pos',
         canActivate: [permissionGuard], data: { permission: 'sales.view' },
         title: 'Counter POS / Billing | WoodFlow',

@@ -1,0 +1,540 @@
+<section class="installments-page">
+  @if (!selectedAgreement()) {
+    <header class="page-heading">
+      <div>
+        <h1>Installment Payments</h1>
+        <p>Manage customized and non-customized installment plans, record payments, and track schedules.</p>
+      </div>
+      <div class="header-actions">
+        <button type="button" (click)="loadWorkspace()" [disabled]="loading()">Refresh</button>
+      </div>
+    </header>
+
+    <!-- Row 1: Overall Summary (3 Compact Balanced Cards) -->
+    <div class="kpi-grid kpi-grid-overview">
+      <button type="button" class="kpi-card" [class.selected]="activeQuickView() === 'ALL'" (click)="applyQuickView('ALL')">
+        <span class="kpi-label">Total Installment Orders</span>
+        <strong class="kpi-value">{{ summary().totalAgreements }}</strong>
+        <small>All customized &amp; non-customized plans</small>
+      </button>
+
+      <div class="kpi-card static-card">
+        <span class="kpi-label">Total Outstanding Balance</span>
+        <strong class="kpi-value money">{{ formatLkr(summary().totalOutstandingBalance) }}</strong>
+        <small>Total remaining across active orders</small>
+      </div>
+
+      <button type="button" class="kpi-card" [class.selected]="activeQuickView() === 'COMPLETED_ALL'" (click)="applyQuickView('COMPLETED_ALL')">
+        <span class="kpi-label">Completed Installment Orders</span>
+        <strong class="kpi-value">{{ summary().completedAgreements }}</strong>
+        <small>Auto-deleted after 6 months</small>
+      </button>
+
+      <button type="button" class="kpi-card overdue-card" [class.selected]="statusFilter() === 'OVERDUE' && sourceFilter() === 'ALL'" (click)="selectSummaryCard('OVERDUE')">
+        <span class="kpi-label">Total Overdue Orders</span>
+        <strong class="kpi-value">{{ summary().overdueAgreements }}</strong>
+        <small>All customized &amp; non-customized overdue</small>
+      </button>
+    </div>
+
+    <!-- Row 2: Customized vs Non-Customized Split (6 Compact Balanced Cards — Counts Only) -->
+    <div class="kpi-grid kpi-grid-6">
+      <button type="button" class="kpi-card" [class.selected]="activeQuickView() === 'ONGOING_CUSTOM'" (click)="applyQuickView('ONGOING_CUSTOM')">
+        <span class="kpi-label">Ongoing Customized Orders</span>
+        <strong class="kpi-value">{{ summary().ongoingCustomAgreements }}</strong>
+        <small>Active customized installment plans</small>
+      </button>
+
+      <button type="button" class="kpi-card overdue-card" [class.selected]="activeQuickView() === 'OVERDUE_CUSTOM'" (click)="applyQuickView('OVERDUE_CUSTOM')">
+        <span class="kpi-label">Overdue Customized Orders</span>
+        <strong class="kpi-value">{{ summary().overdueCustomAgreements }}</strong>
+        <small>Customized orders with overdue installments</small>
+      </button>
+
+      <button type="button" class="kpi-card" [class.selected]="activeQuickView() === 'CANCELLED_CUSTOM'" (click)="applyQuickView('CANCELLED_CUSTOM')">
+        <span class="kpi-label">Cancelled Customized Orders</span>
+        <strong class="kpi-value">{{ summary().cancelledCustomAgreements }}</strong>
+        <small>Auto-deleted after 6 months</small>
+      </button>
+
+      <button type="button" class="kpi-card" [class.selected]="activeQuickView() === 'ONGOING_RETAIL'" (click)="applyQuickView('ONGOING_RETAIL')">
+        <span class="kpi-label">Ongoing Non-Customized Orders</span>
+        <strong class="kpi-value">{{ summary().ongoingRetailAgreements }}</strong>
+        <small>Active showroom POS installment plans</small>
+      </button>
+
+      <button type="button" class="kpi-card overdue-card" [class.selected]="activeQuickView() === 'OVERDUE_RETAIL'" (click)="applyQuickView('OVERDUE_RETAIL')">
+        <span class="kpi-label">Overdue Non-Customized Orders</span>
+        <strong class="kpi-value">{{ summary().overdueRetailAgreements }}</strong>
+        <small>Non-customized orders with overdue installments</small>
+      </button>
+
+      <button type="button" class="kpi-card" [class.selected]="activeQuickView() === 'CANCELLED_RETAIL'" (click)="applyQuickView('CANCELLED_RETAIL')">
+        <span class="kpi-label">Cancelled Non-Customized Orders</span>
+        <strong class="kpi-value">{{ summary().cancelledRetailAgreements }}</strong>
+        <small>Auto-deleted after 6 months</small>
+      </button>
+    </div>
+
+    <!-- Clean Single Filter & Search Bar + Agreement Cards -->
+    <div class="panel">
+      <div class="filter-bar">
+        <select [ngModel]="sourceFilter()" (ngModelChange)="sourceFilter.set($event); activeQuickView.set(''); loadWorkspace()" aria-label="Order Type">
+          <option value="ALL">All Order Types</option>
+          <option value="CUSTOM_ORDER">Customized Orders</option>
+          <option value="RETAIL_ORDER">Non-Customized Orders</option>
+        </select>
+        <select [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); activeQuickView.set(''); loadWorkspace()" aria-label="Agreement Status">
+          <option value="NON_CANCELLED">Active &amp; Completed</option>
+          <option value="ALL">All (Including Cancelled)</option>
+          <option value="ONGOING">Ongoing</option>
+          <option value="DUE_TODAY">Due Today</option>
+          <option value="OVERDUE">Overdue</option>
+          <option value="COMPLETED">Completed</option>
+          <option value="CANCELLED">Cancelled</option>
+        </select>
+        <select [ngModel]="planFilter()" (ngModelChange)="planFilter.set($event); loadWorkspace()" aria-label="Installment Plan">
+          <option [ngValue]="null">All Plans</option>
+          <option [ngValue]="3">3-Part Plan</option>
+          <option [ngValue]="6">6-Part Plan</option>
+        </select>
+        <div class="search-box">
+          <input
+            type="search"
+            placeholder="Search customer, order #, agreement #, or receipt #…"
+            [ngModel]="searchQuery()"
+            (ngModelChange)="searchQuery.set($event)"
+            (keyup.enter)="loadWorkspace()"
+          />
+          <button type="button" class="primary" (click)="loadWorkspace()">Search</button>
+        </div>
+      </div>
+
+      @if (loading()) {
+        <p class="empty-state">Loading installment agreements…</p>
+      } @else if (agreements().length === 0) {
+        <p class="empty-state">No installment orders match this view.</p>
+      } @else {
+        <div class="cards-grid">
+          @for (card of agreements(); track card.agreementId) {
+            <article class="ag-card" tabindex="0" (click)="openAgreement(card.agreementId)" (keyup.enter)="openAgreement(card.agreementId)">
+              <div class="card-top">
+                <span class="ag-no">{{ card.agreementNumber }} · {{ card.orderReference }}</span>
+                <div class="badge-group">
+                  <span class="type-pill" [attr.data-type]="card.sourceType">{{ sourceLabel(card.sourceType) }}</span>
+                  <span class="status-pill" [attr.data-status]="card.displayStatus">{{ card.displayStatus }}</span>
+                </div>
+              </div>
+
+              <h3>{{ card.customerName }}</h3>
+              <p class="plan-sub">{{ card.installmentCount }}-Part Plan · {{ card.collectionOption === 'EARLY_COLLECTION' ? 'Early Collection' : 'Keep in Shop' }}</p>
+
+              <div class="progress-wrap">
+                <div class="progress-track"><div class="progress-fill" [style.width.%]="card.progressPercent"></div></div>
+                <small>{{ card.progressPercent }}% paid</small>
+              </div>
+
+              <div class="card-money-grid">
+                <div><small>Final Total</small><strong>{{ formatLkr(card.finalInstallmentTotal) }}</strong></div>
+                <div><small>Paid</small><strong class="paid-ok">{{ formatLkr(card.totalPaid) }}</strong></div>
+                <div><small>Balance</small><strong>{{ formatLkr(card.remainingBalance) }}</strong></div>
+              </div>
+
+              @if (card.overdueAmount > 0) {
+                <div class="overdue-strip">Overdue: {{ card.overdueCount }} installment{{ card.overdueCount > 1 ? 's' : '' }} ({{ formatLkr(card.overdueAmount) }})</div>
+              }
+
+              <div class="card-footer">
+                @if (card.currentInstallmentNumber && card.nextDueDate) {
+                  <small>Next: #{{ card.currentInstallmentNumber }} · {{ formatLkr(card.nextDueAmount) }} ({{ card.nextDueDate | date:'mediumDate' }})</small>
+                } @else {
+                  <small>{{ card.displayStatus === 'COMPLETED' ? 'Fully paid' : 'Closed' }}</small>
+                }
+                <span class="open-link">Open →</span>
+              </div>
+            </article>
+          }
+        </div>
+      }
+    </div>
+  } @else {
+    @if (selectedAgreement(); as ag) {
+      <div class="panel detail-panel">
+        <div class="detail-head">
+          <div>
+            <p class="eyebrow">{{ sourceLabel(ag.sourceType) | uppercase }} INSTALLMENT · {{ ag.agreementNumber }}</p>
+            <h2>{{ ag.customerName }} · {{ ag.orderReference || ag.orderNumber }}</h2>
+          </div>
+          <div class="header-actions">
+            @if (ag.sourceType === 'CUSTOM_ORDER' && permissions.has('quotations.view')) {
+              <a class="link-btn" routerLink="/quotations">Custom Orders</a>
+            } @else if (ag.sourceType === 'RETAIL_ORDER' && permissions.has('sales.view')) {
+              <a class="link-btn" routerLink="/pos/invoices">Retail Invoices</a>
+            }
+            @if (canEditSelected()) {
+              <button type="button" (click)="openEditModal()">Edit Agreement</button>
+            }
+            @if (ag.deliveryEligible && !ag.deliveryConfirmed && ag.agreementStatus !== 'CANCELLED' && canEditSelected()) {
+              <button type="button" class="primary" (click)="confirmDelivery()">Confirm Delivery</button>
+            }
+            @if (isOwner() && ag.agreementStatus === 'ACTIVE') {
+              <button type="button" class="danger-solid" (click)="openCancelModal()">Cancel Agreement</button>
+            }
+            <button type="button" (click)="closeDetails()">← Back</button>
+          </div>
+        </div>
+
+        <div class="status-strip">
+          <span class="status-pill" [attr.data-status]="ag.displayStatus || ag.agreementStatus">{{ ag.displayStatus || ag.agreementStatus }}</span>
+          <span class="type-pill">Payment: {{ ag.paymentStatus }}</span>
+          <span class="type-pill">Delivery: {{ ag.deliveryConfirmed ? 'Confirmed' : ag.deliveryEligible ? 'Eligible' : 'Hold Until Paid' }}</span>
+          @if (ag.linkedJobTicketNo) {
+            <span class="type-pill">Workshop: {{ ag.linkedJobTicketNo }}</span>
+          }
+        </div>
+
+        @if (ag.agreementStatus === 'CANCELLED') {
+          <div class="banner banner-danger">
+            <strong>CANCELLED</strong> by {{ ag.cancelledByName || 'Owner' }} ({{ ag.cancelledAt | date:'medium' }}) — Reason: {{ ag.cancellationReason }}.
+            @if (ag.requiresRefundReview) { <b> [Refund review required]</b> }
+            @if (ag.requiresProductionReview) { <b> [Workshop review required]</b> }
+          </div>
+        }
+
+        <div class="info-grid">
+          <div><small>Final Agreed Total</small><strong>{{ formatLkr(ag.finalInstallmentTotal) }}</strong></div>
+          <div><small>Total Paid</small><strong class="paid-ok">{{ formatLkr(ag.totalPaid) }}</strong></div>
+          <div><small>Outstanding Balance</small><strong>{{ formatLkr(ag.remainingBalance) }}</strong></div>
+          <div><small>Original Price + Charge</small><strong>{{ formatLkr(ag.originalAgreedPrice) }} + {{ formatLkr(ag.additionalChargeAmount) }}</strong></div>
+          <div><small>Guarantor</small><strong>{{ ag.guarantorName }} ({{ ag.guarantorPhone }})</strong></div>
+          <div><small>Approved By</small><strong>{{ ag.approvedByName }} · {{ ag.approvedAt | date:'mediumDate' }}</strong></div>
+          <div><small>Collection Option</small><strong>{{ ag.collectionOption === 'EARLY_COLLECTION' ? 'Option B — Early Collection' : 'Option A — Keep in Shop' }}</strong></div>
+          <div><small>Plan</small><strong>{{ ag.installmentCount }}-Part Plan</strong></div>
+        </div>
+
+        @if (ag.collectionOption === 'KEEP_IN_SHOP' && ag.nextCompletionDiscountAvailable > 0 && ag.agreementStatus === 'ACTIVE') {
+          <div class="banner banner-info">
+            <strong>Option A Completion Discount ({{ ag.completionDiscountPercent }}%):</strong>
+            Full settlement applies <strong>-{{ formatLkr(ag.nextCompletionDiscountAvailable) }}</strong> — final amount due is <strong>{{ formatLkr(ag.finalAmountDueAfterDiscount) }}</strong>.
+          </div>
+        }
+
+        <!-- Record Payment (Moved up right below summary so coworkers can record payments quickly!) -->
+        @if (canCollectSelected()) {
+          <div class="section-block record-box">
+            <div class="section-head-row">
+              <h3>Record Installment Payment</h3>
+              <div class="header-actions">
+                <button
+                  type="button"
+                  [class.primary]="payQuickMode() === 'NEXT'"
+                  (click)="setPayToNextScheduled()"
+                >
+                  Next Scheduled
+                </button>
+                <button
+                  type="button"
+                  [class.primary]="payQuickMode() === 'FULL'"
+                  (click)="setPayToFullSettlement()"
+                >
+                  Full Settlement ({{ formatLkr(ag.finalAmountDueAfterDiscount) }})
+                </button>
+              </div>
+            </div>
+
+            <div class="grid-3">
+              <label class="field">
+                <span>Actual Amount Received (LKR) *</span>
+                <input
+                  type="number"
+                  min="1"
+                  [max]="ag.finalAmountDueAfterDiscount"
+                  step="500"
+                  [ngModel]="payAmount()"
+                  (ngModelChange)="onPayAmountInput(+$event)"
+                />
+              </label>
+              <label class="field">
+                <span>Payment Method *</span>
+                <select [ngModel]="payMethod()" (ngModelChange)="payMethod.set($event)">
+                  <option value="CASH">Cash (No upload)</option>
+                  <option value="CARD">Card (Optional terminal slip)</option>
+                  <option value="BANK_TRANSFER">Bank Transfer (Receipt required)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Reference Number (Optional)</span>
+                <input type="text" maxlength="50" [ngModel]="payReference()" (ngModelChange)="payReference.set($event)" placeholder="Bank slip or terminal ref" />
+              </label>
+            </div>
+
+            @if (payMethod() !== 'CASH') {
+              <label class="field" style="margin-top: 8px;">
+                <span>{{ payMethod() === 'BANK_TRANSFER' ? 'Upload Bank Payment Receipt * (Required)' : 'Upload Card Terminal Receipt (Optional)' }}</span>
+                <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onPayProofSelected($event)" />
+              </label>
+            }
+
+            @if (allocationPreview(); as prev) {
+              <div class="preview-box">
+                <p class="eyebrow">PAYMENT ALLOCATION PREVIEW</p>
+                <p>
+                  Paying <strong>{{ formatLkr(prev.amountPaid) }}</strong>
+                  @if (prev.completionDiscountApplied > 0) { + Discount <strong>-{{ formatLkr(prev.completionDiscountApplied) }}</strong> }
+                  → New Balance: <strong>{{ formatLkr(prev.newRemainingBalance) }}</strong>
+                  @if (prev.willCompleteAgreement) { <span class="status-pill" data-status="COMPLETED">Completes Plan</span> }
+                </p>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead><tr><th>#</th><th>Due Date</th><th>Applied Now</th><th>Remaining After</th><th>New Status</th></tr></thead>
+                    <tbody>
+                      @for (step of prev.allocations; track step.installmentNumber) {
+                        <tr>
+                          <td>Inst #{{ step.installmentNumber }}</td>
+                          <td>{{ step.dueDate | date:'mediumDate' }}</td>
+                          <td><strong>{{ formatLkr(step.appliedAmount) }}</strong></td>
+                          <td>{{ formatLkr(step.remainingAfter) }}</td>
+                          <td><span class="status-pill" [attr.data-status]="step.resultingStatus">{{ scheduleStatusLabel(step.resultingStatus) }}</span></td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            }
+
+            <label class="confirm-check">
+              <input type="checkbox" [ngModel]="payConfirmed()" (ngModelChange)="payConfirmed.set($event)" />
+              <span>I confirm Wimalasiri Furniture has received <strong>{{ formatLkr(payAmount()) }}</strong> via <strong>{{ methodLabel(payMethod()) }}</strong>.</span>
+            </label>
+
+            <div class="form-actions">
+              <button
+                type="button"
+                class="primary"
+                (click)="submitPayment()"
+                [disabled]="paySubmitting() || !payConfirmed() || payAmount() <= 0 || payAmount() > ag.finalAmountDueAfterDiscount || (payMethod() === 'BANK_TRANSFER' && !payProofFile())"
+              >
+                {{ paySubmitting() ? 'Recording Payment…' : 'Confirm Payment & Issue Receipt' }}
+              </button>
+            </div>
+          </div>
+        }
+
+        <!-- Schedule Table -->
+        <div class="section-block">
+          <h3>Installment Schedule</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>#</th><th>Due Date</th><th>Scheduled</th><th>Received</th><th>Remaining</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                @for (row of ag.schedule; track row.scheduleItemId) {
+                  <tr>
+                    <td>Installment {{ row.installmentNumber }}</td>
+                    <td>{{ row.dueDate | date:'mediumDate' }}</td>
+                    <td>{{ formatLkr(row.scheduledAmount) }}</td>
+                    <td>{{ formatLkr(row.paidAmount) }}</td>
+                    <td><strong>{{ formatLkr(row.remainingAmount) }}</strong></td>
+                    <td><span class="status-pill" [attr.data-status]="row.itemStatus">{{ scheduleStatusLabel(row.itemStatus) }}</span></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Payment History & Receipts -->
+        <div class="section-block">
+          <h3>Payment History &amp; Receipts ({{ ag.payments.length }})</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Receipt #</th><th>Amount</th><th>Method</th><th>Date</th><th>Recorded By</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                @for (p of ag.payments; track p.depositId) {
+                  <tr>
+                    <td><strong>{{ p.receiptNumber }}</strong></td>
+                    <td><strong>{{ formatLkr(p.amountPaid) }}</strong></td>
+                    <td>{{ methodLabel(p.paymentMethod) }}</td>
+                    <td>{{ p.paymentDate | date:'short' }}</td>
+                    <td>{{ p.recordedByName }}</td>
+                    <td class="row-actions">
+                      <button type="button" (click)="openReceipt(p)">Receipt</button>
+                      @if (p.hasProofImage && p.proofUrl) {
+                        <a class="link-btn small" [href]="p.proofUrl" target="_blank" rel="noopener noreferrer">Proof ↗</a>
+                      }
+                      @if (p.whatsappShareUrl) {
+                        <button type="button" (click)="sendWhatsApp(p)" [disabled]="whatsappBusy()">WhatsApp</button>
+                      } @else {
+                        <button type="button" (click)="retryWhatsApp(p)" [disabled]="whatsappBusy()">Retry WA</button>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    }
+  }
+
+  <!-- Receipt Modal -->
+  @if (showReceiptModal() && activeReceipt(); as rec) {
+    <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Payment Receipt">
+      <div class="modal-card wide">
+        <div class="detail-head">
+          <div>
+            <p class="eyebrow">WIMALASIRI FURNITURE · WOODFLOW RECEIPT</p>
+            <h3>Receipt {{ rec.receiptNumber }}</h3>
+          </div>
+          <div class="header-actions">
+            <button type="button" (click)="printReceipt()">Print</button>
+            <button type="button" class="primary" (click)="showReceiptModal.set(false)">Close</button>
+          </div>
+        </div>
+        <div class="info-grid">
+          <div><small>Order Reference</small><strong>{{ rec.orderNumber }}</strong></div>
+          <div><small>Customer</small><strong>{{ rec.customerName }}</strong></div>
+          <div><small>Amount Received</small><strong class="paid-ok">{{ formatLkr(rec.amountPaid) }}</strong></div>
+          <div><small>Remaining Balance</small><strong>{{ formatLkr(rec.remainingBalance) }}</strong></div>
+          <div><small>Payment Method</small><strong>{{ methodLabel(rec.paymentMethod) }}</strong></div>
+          <div><small>Date &amp; Time</small><strong>{{ rec.paymentDate | date:'medium' }}</strong></div>
+          <div><small>Recorded By</small><strong>{{ rec.recordedByName }}</strong></div>
+          <div><small>WhatsApp Status</small><strong>{{ rec.whatsappStatus }}</strong></div>
+        </div>
+        <div class="form-actions">
+          @if (rec.whatsappShareUrl) {
+            <button type="button" class="primary" (click)="sendWhatsApp(rec)" [disabled]="whatsappBusy()">Send WhatsApp Confirmation</button>
+          }
+          <button type="button" (click)="retryWhatsApp(rec)" [disabled]="whatsappBusy()">Retry WhatsApp</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Edit Agreement Modal -->
+  @if (showEditModal() && selectedAgreement(); as ag) {
+    <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Edit Installment Agreement">
+      <div class="modal-card wide">
+        <h3>Edit Agreement · {{ ag.agreementNumber }}</h3>
+        <p class="hint">Posted payments, receipts, and paid installments cannot be overwritten.</p>
+        <div class="grid-2">
+          <label class="field"><span>Guarantor Name</span><input type="text" [ngModel]="editGuarantorName()" (ngModelChange)="editGuarantorName.set($event)" /></label>
+          <label class="field"><span>Guarantor Phone</span><input type="tel" [ngModel]="editGuarantorPhone()" (ngModelChange)="editGuarantorPhone.set($event)" /></label>
+          <label class="field"><span>Guarantor NIC</span><input type="text" [ngModel]="editGuarantorNic()" (ngModelChange)="editGuarantorNic.set($event)" /></label>
+          <label class="field"><span>Guarantor Address</span><input type="text" [ngModel]="editGuarantorAddress()" (ngModelChange)="editGuarantorAddress.set($event)" /></label>
+        </div>
+        <label class="field"><span>Guarantee Notes</span><input type="text" [ngModel]="editGuaranteeNotes()" (ngModelChange)="editGuaranteeNotes.set($event)" /></label>
+
+        @if (editFutureDates().length > 0) {
+          <p class="eyebrow" style="margin-top: 10px;">FUTURE UNPAID DUE DATES</p>
+          <div class="grid-3">
+            @for (dt of editFutureDates(); track $index) {
+              <label class="field">
+                <span>Due Date #{{ $index + 1 }}</span>
+                <input type="date" [ngModel]="dt" (ngModelChange)="updateEditDate($index, $event)" />
+              </label>
+            }
+          </div>
+        }
+
+        @if (isOwner()) {
+          <p class="eyebrow" style="margin-top: 10px;">OWNER FINANCIAL ADJUSTMENTS</p>
+          <div class="grid-3">
+            <label class="field">
+              <span>Collection Option</span>
+              <select [ngModel]="editCollectionOption()" (ngModelChange)="editCollectionOption.set($event)">
+                <option value="KEEP_IN_SHOP">Option A — Keep in Shop</option>
+                <option value="EARLY_COLLECTION">Option B — Early Collection</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Charge Type</span>
+              <select [ngModel]="editChargeType()" (ngModelChange)="editChargeType.set($event)">
+                <option value="PERCENT">Percentage (%)</option>
+                <option value="FIXED">Fixed (LKR)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Charge Value</span>
+              <input type="number" min="0" step="0.5" [ngModel]="editChargeValue()" (ngModelChange)="editChargeValue.set(+$event)" />
+            </label>
+          </div>
+          @if (editCollectionOption() === 'KEEP_IN_SHOP') {
+            <label class="field" style="margin-top: 8px;">
+              <span>Option A Completion Discount (%)</span>
+              <input type="number" min="0" max="50" step="0.5" [ngModel]="editCompletionDiscount()" (ngModelChange)="editCompletionDiscount.set(+$event)" />
+            </label>
+          }
+          @if (editFinancialChanged()) {
+            <div class="banner banner-info" style="margin-top: 8px;">
+              <strong>Financial Preview:</strong> New Final Total: <strong>{{ formatLkr(editPreviewFinalTotal()) }}</strong> (Paid: {{ formatLkr(ag.totalPaid) }}).
+            </div>
+            <label class="field" style="margin-top: 8px;">
+              <span>Reason for Financial Adjustment *</span>
+              <input type="text" [ngModel]="editAdjustmentReason()" (ngModelChange)="editAdjustmentReason.set($event)" placeholder="Required for audit trail" />
+            </label>
+          }
+        }
+
+        <div class="form-actions">
+          <button type="button" (click)="showEditModal.set(false)" [disabled]="editSaving()">Cancel</button>
+          <button type="button" class="primary" (click)="saveEdit()" [disabled]="editSaving()">{{ editSaving() ? 'Saving…' : 'Save Changes' }}</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Owner-Only High-Friction Red-Alert Cancel Modal -->
+  @if (showCancelModal() && isOwner() && selectedAgreement(); as ag) {
+    <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Critical Cancellation Warning">
+      <div class="modal-card danger-modal">
+        <div class="danger-alert-head">
+          <span class="danger-beacon">!</span>
+          <div>
+            <p class="danger-eyebrow">OWNER CRITICAL ACTION · IRREVERSIBLE</p>
+            <h3>Cancel Active Installment Agreement?</h3>
+          </div>
+        </div>
+
+        <div class="banner banner-danger">
+          <strong>WARNING:</strong> Customer <strong>{{ ag.customerName }}</strong> has already paid
+          <strong>{{ formatLkr(ag.totalPaid) }}</strong> under <strong>{{ ag.agreementNumber }}</strong>.
+          Cancelling stops all further installment collections immediately and cannot be undone.
+          Payment history, receipts, and audit logs will be preserved, and this order will be flagged for refund &amp; workshop review.
+        </div>
+
+        <label class="field">
+          <span>1. Detailed Cancellation Reason * (minimum 10 characters)</span>
+          <textarea rows="3" [ngModel]="cancelReason()" (ngModelChange)="cancelReason.set($event)" placeholder="Explain why this active payment plan must be cancelled…"></textarea>
+          @if (cancelReason().trim().length < 10) {
+            <small style="color: #b91c1c;">Enter at least 10 characters ({{ cancelReason().trim().length }}/10) to enable cancellation.</small>
+          }
+        </label>
+
+        <label class="confirm-check">
+          <input type="checkbox" [ngModel]="cancelAckChecked()" (ngModelChange)="cancelAckChecked.set($event)" />
+          <span>2. I am the Owner and I understand this permanently cancels the active installment agreement.</span>
+        </label>
+
+        <label class="field">
+          <span>3. Type <strong>CANCEL</strong> to unlock cancellation *</span>
+          <input type="text" [ngModel]="cancelConfirmText()" (ngModelChange)="cancelConfirmText.set($event)" placeholder="Type CANCEL in capital letters" />
+        </label>
+
+        <div class="form-actions">
+          <button type="button" (click)="showCancelModal.set(false)" [disabled]="cancelSaving()">Keep Agreement Active</button>
+          <button type="button" class="danger-solid" (click)="confirmCancelAgreement()" [disabled]="cancelSaving() || !canSubmitHardCancel()">
+            {{ cancelSaving() ? 'Cancelling…' : 'Permanently Cancel Agreement' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <app-user-feedback-dialog />
+</section>

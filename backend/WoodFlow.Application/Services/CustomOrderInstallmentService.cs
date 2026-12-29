@@ -177,9 +177,11 @@ public sealed class CustomOrderInstallmentService(
         if (created.Error != CustomOrderPaymentError.None || created.Data is null)
             return created;
 
-        var receiptWithWhatsApp = await AttachWhatsAppSafeAsync(created.Data.Receipt, ct);
         var refreshedAgreement = await installmentRepository.GetByAgreementIdAsync(created.Data.Agreement.AgreementId, ct)
                                  ?? created.Data.Agreement;
+        var nextItem = refreshedAgreement.Schedule.FirstOrDefault(s => s.ItemStatus != "PAID");
+        var receiptWithWhatsApp = await AttachWhatsAppSafeAsync(
+            created.Data.Receipt, nextItem?.DueDate, nextItem?.RemainingAmount, ct);
 
         return new(created.Data with
         {
@@ -244,15 +246,142 @@ public sealed class CustomOrderInstallmentService(
         if (recorded.Error != CustomOrderPaymentError.None || recorded.Data is null)
             return recorded;
 
-        var receiptWithWhatsApp = await AttachWhatsAppSafeAsync(recorded.Data.Receipt, ct);
         var refreshedAgreement = await installmentRepository.GetByAgreementIdAsync(command.AgreementId, ct)
                                  ?? recorded.Data.Agreement;
+        var nextItem = refreshedAgreement.Schedule.FirstOrDefault(s => s.ItemStatus != "PAID");
+        var receiptWithWhatsApp = await AttachWhatsAppSafeAsync(
+            recorded.Data.Receipt, nextItem?.DueDate, nextItem?.RemainingAmount, ct);
 
         return new(recorded.Data with
         {
             Receipt = receiptWithWhatsApp,
             Agreement = refreshedAgreement
         });
+    }
+
+    public Task<UniversalInstallmentWorkspaceDto> GetUniversalWorkspaceAsync(
+        bool includeCustom,
+        bool includeRetail,
+        string? sourceType,
+        string? status,
+        int? planCount,
+        string? search,
+        CancellationToken ct) =>
+        installmentRepository.GetUniversalWorkspaceAsync(includeCustom, includeRetail, sourceType, status, planCount, search, ct);
+
+    public Task<InstallmentAgreementDetailsDto?> GetByAgreementIdAsync(int agreementId, CancellationToken ct) =>
+        installmentRepository.GetByAgreementIdAsync(agreementId, ct);
+
+    public async Task<CustomOrderPaymentResult<PaymentAllocationPreviewDto>> PreviewAllocationAsync(
+        int agreementId,
+        decimal amountPaid,
+        CancellationToken ct)
+    {
+        var agreement = await installmentRepository.GetByAgreementIdAsync(agreementId, ct);
+        if (agreement is null)
+            return new(Error: CustomOrderPaymentError.NotFound, ErrorCode: "AGREEMENT_NOT_FOUND", Message: "Installment agreement not found.");
+
+        if (agreement.AgreementStatus != "ACTIVE" || agreement.RemainingBalance <= 0m)
+            return new(Error: CustomOrderPaymentError.Conflict, ErrorCode: "AGREEMENT_NOT_ACTIVE", Message: "This agreement is not active.");
+
+        var amount = Math.Round(amountPaid, 2, MidpointRounding.AwayFromZero);
+        if (amount <= 0m)
+            return new(Error: CustomOrderPaymentError.Validation, ErrorCode: "INVALID_PAYMENT_AMOUNT", Message: "Payment amount must be greater than zero.");
+
+        if (amount > agreement.FinalAmountDueAfterDiscount)
+            return new(Error: CustomOrderPaymentError.Validation, ErrorCode: "OVERPAYMENT_NOT_ALLOWED", Message: $"Payment Rs. {amount:N2} exceeds the remaining amount due of Rs. {agreement.FinalAmountDueAfterDiscount:N2}.");
+
+        var preview = InstallmentPlanCalculator.PreviewPaymentAllocation(
+            amount,
+            agreement.RemainingBalance,
+            agreement.CollectionOption,
+            agreement.CompletionDiscountAmount,
+            agreement.CompletionDiscountApplied,
+            agreement.Schedule,
+            DateOnly.FromDateTime(DateTime.Today));
+
+        return new(preview);
+    }
+
+    public async Task<CustomOrderPaymentResult<InstallmentAgreementDetailsDto>> EditAgreementAsync(
+        int agreementId,
+        int actorId,
+        string actorRole,
+        EditInstallmentAgreementCommand command,
+        CancellationToken ct)
+    {
+        var isOwner = string.Equals(actorRole, "OWNER", StringComparison.OrdinalIgnoreCase);
+        var existing = await installmentRepository.GetByAgreementIdAsync(agreementId, ct);
+        if (existing is null)
+            return new(Error: CustomOrderPaymentError.NotFound, ErrorCode: "AGREEMENT_NOT_FOUND", Message: "Installment agreement not found.");
+
+        if (existing.AgreementStatus != "ACTIVE")
+            return new(Error: CustomOrderPaymentError.Conflict, ErrorCode: "AGREEMENT_NOT_ACTIVE", Message: "Only active agreements can be edited.");
+
+        if (command.FutureDueDates is { Count: > 0 })
+        {
+            var unpaidCount = existing.Schedule.Count(s => s.ItemStatus != "PAID");
+            var err = InstallmentPlanCalculator.ValidateCustomDueDates(command.FutureDueDates, unpaidCount);
+            if (err is not null)
+                return new(Error: CustomOrderPaymentError.Validation, ErrorCode: "INVALID_DUE_DATES", Message: err);
+        }
+
+        return await installmentRepository.EditAgreementAsync(agreementId, actorId, isOwner, command, ct);
+    }
+
+    public async Task<CustomOrderPaymentResult<InstallmentAgreementDetailsDto>> CancelAgreementAsync(
+        int agreementId,
+        int actorId,
+        string actorName,
+        string actorRole,
+        CancelInstallmentAgreementCommand command,
+        CancellationToken ct)
+    {
+        if (!string.Equals(actorRole, "OWNER", StringComparison.OrdinalIgnoreCase))
+            return new(Error: CustomOrderPaymentError.Conflict, ErrorCode: "OWNER_ONLY", Message: "Only the Owner can cancel an active installment agreement.");
+
+        if (string.IsNullOrWhiteSpace(command.CancellationReason) || command.CancellationReason.Trim().Length < 10)
+            return new(Error: CustomOrderPaymentError.Validation, ErrorCode: "CANCELLATION_REASON_REQUIRED", Message: "A detailed cancellation reason (at least 10 characters) is required.");
+
+        return await installmentRepository.CancelAgreementAsync(agreementId, actorId, actorName.Trim(), command.CancellationReason.Trim(), ct);
+    }
+
+    public Task<CustomOrderPaymentResult<InstallmentAgreementDetailsDto>> ConfirmDeliveryAsync(
+        int agreementId,
+        int actorId,
+        CancellationToken ct) =>
+        installmentRepository.ConfirmDeliveryAsync(agreementId, actorId, ct);
+
+    public async Task<CustomOrderPaymentResult<InstallmentPaymentConfirmationDto>> RegisterRetailAgreementAsync(
+        int actorId,
+        string actorName,
+        string actorRole,
+        RegisterRetailInstallmentCommand command,
+        CancellationToken ct)
+    {
+        if (!string.Equals(actorRole, "OWNER", StringComparison.OrdinalIgnoreCase))
+            return new(Error: CustomOrderPaymentError.Conflict, ErrorCode: "OWNER_APPROVAL_REQUIRED", Message: "Only the Owner can approve a trusted customer installment agreement.");
+
+        if (!command.IsTrustedCustomer)
+            return new(Error: CustomOrderPaymentError.Validation, ErrorCode: "TRUSTED_CUSTOMER_REQUIRED", Message: "Trusted customer approval is required.");
+
+        if (command.OriginalBillTotal <= 0m)
+            return new(Error: CustomOrderPaymentError.Validation, ErrorCode: "INVALID_BILL_TOTAL", Message: "Original bill total must be greater than zero.");
+
+        var dueErr = InstallmentPlanCalculator.ValidateCustomDueDates(command.DueDates, command.InstallmentCount);
+        if (dueErr is not null)
+            return new(Error: CustomOrderPaymentError.Validation, ErrorCode: "INVALID_DUE_DATES", Message: dueErr);
+
+        var created = await installmentRepository.RegisterRetailAgreementAsync(actorId, actorName.Trim(), command, ct);
+        if (created.Error != CustomOrderPaymentError.None || created.Data is null)
+            return created;
+
+        var refreshed = await installmentRepository.GetByAgreementIdAsync(created.Data.Agreement.AgreementId, ct)
+                        ?? created.Data.Agreement;
+        var nextItem = refreshed.Schedule.FirstOrDefault(s => s.ItemStatus != "PAID");
+        var receiptWithWa = await AttachWhatsAppSafeAsync(created.Data.Receipt, nextItem?.DueDate, nextItem?.RemainingAmount, ct);
+
+        return new(created.Data with { Receipt = receiptWithWa, Agreement = refreshed });
     }
 
     public Task<InstallmentAgreementDetailsDto?> GetByQuotationIdAsync(int quotationId, CancellationToken ct) =>
@@ -263,11 +392,13 @@ public sealed class CustomOrderInstallmentService(
 
     private async Task<CustomOrderPaymentReceiptDto> AttachWhatsAppSafeAsync(
         CustomOrderPaymentReceiptDto receipt,
+        DateOnly? nextDueDate,
+        decimal? nextDueAmount,
         CancellationToken ct)
     {
         try
         {
-            var (status, shareUrl, notice) = CustomOrderPaymentService.BuildWhatsAppPayload(receipt);
+            var (status, shareUrl, notice) = CustomOrderPaymentService.BuildWhatsAppPayload(receipt, nextDueDate, nextDueAmount);
             await paymentRepository.UpdateWhatsAppBridgeAsync(receipt.DepositId, status, shareUrl, ct);
             return receipt with
             {

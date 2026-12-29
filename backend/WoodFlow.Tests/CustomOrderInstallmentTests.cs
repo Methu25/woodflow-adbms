@@ -160,6 +160,85 @@ public sealed class CustomOrderInstallmentTests
         Assert.Equal(1, instRepo.PaymentCalls);
     }
 
+    [Fact]
+    public void PreviewAllocation_CustomerPaysMore_SpillsExcessForwardPreservingDueDates()
+    {
+        var schedule = new[]
+        {
+            new InstallmentScheduleItemDto(1, 1, new DateOnly(2027, 1, 10), 75_000m, 0m, 0m, 75_000m, "PENDING", null, null),
+            new InstallmentScheduleItemDto(2, 2, new DateOnly(2027, 2, 10), 75_000m, 0m, 0m, 75_000m, "PENDING", null, null),
+            new InstallmentScheduleItemDto(3, 3, new DateOnly(2027, 3, 10), 75_000m, 0m, 0m, 75_000m, "PENDING", null, null)
+        };
+
+        var preview = InstallmentPlanCalculator.PreviewPaymentAllocation(
+            amountPaid: 85_000m,
+            remainingBalance: 225_000m,
+            collectionOption: "EARLY_COLLECTION",
+            completionDiscountAmount: 0m,
+            completionDiscountAlreadyApplied: false,
+            schedule: schedule,
+            today: new DateOnly(2027, 1, 10));
+
+        Assert.Equal(140_000m, preview.NewRemainingBalance);
+        Assert.False(preview.WillCompleteAgreement);
+        Assert.Equal(2, preview.Allocations.Count);
+        Assert.Equal(75_000m, preview.Allocations[0].AppliedAmount);
+        Assert.Equal("PAID", preview.Allocations[0].ResultingStatus);
+        Assert.Equal(10_000m, preview.Allocations[1].AppliedAmount);
+        Assert.Equal(65_000m, preview.Allocations[1].RemainingAfter);
+        Assert.Equal("PARTIALLY_PAID", preview.Allocations[1].ResultingStatus);
+    }
+
+    [Fact]
+    public void PreviewAllocation_CustomerPaysLessOnOverdue_PreservesOverduePartialStatus()
+    {
+        var schedule = new[]
+        {
+            new InstallmentScheduleItemDto(1, 1, new DateOnly(2026, 12, 1), 75_000m, 0m, 0m, 75_000m, "PENDING", null, null),
+            new InstallmentScheduleItemDto(2, 2, new DateOnly(2027, 1, 1), 75_000m, 0m, 0m, 75_000m, "PENDING", null, null)
+        };
+
+        var preview = InstallmentPlanCalculator.PreviewPaymentAllocation(
+            amountPaid: 60_000m,
+            remainingBalance: 150_000m,
+            collectionOption: "EARLY_COLLECTION",
+            completionDiscountAmount: 0m,
+            completionDiscountAlreadyApplied: false,
+            schedule: schedule,
+            today: new DateOnly(2026, 12, 29));
+
+        Assert.Equal(90_000m, preview.NewRemainingBalance);
+        Assert.Single(preview.Allocations);
+        Assert.Equal(60_000m, preview.Allocations[0].AppliedAmount);
+        Assert.Equal(15_000m, preview.Allocations[0].RemainingAfter);
+        Assert.Equal("OVERDUE_PARTIAL", preview.Allocations[0].ResultingStatus);
+    }
+
+    [Fact]
+    public async Task CancelAgreement_OwnerOnly_RequiresReason_AndPreservesRecord()
+    {
+        var (service, _, _, _) = BuildFixture(agreedPrice: 100_000m);
+        var dates = new[] { new DateOnly(2027, 1, 15), new DateOnly(2027, 2, 15), new DateOnly(2027, 3, 15) };
+        var created = await service.CreateAgreementAsync(1, "Owner", "OWNER",
+            ValidCreateCommand(dates, initialAmount: 55_000m, method: "CASH"), CancellationToken.None);
+        var agId = created.Data!.Agreement.AgreementId;
+
+        // Assistant cannot cancel an installment agreement
+        var assistantDenied = await service.CancelAgreementAsync(agId, 2, "Assistant", "SALES_ASSISTANT",
+            new CancelInstallmentAgreementCommand("Customer requested cancellation"), CancellationToken.None);
+        Assert.Equal("OWNER_ONLY", assistantDenied.ErrorCode);
+
+        var missingReason = await service.CancelAgreementAsync(agId, 1, "Owner", "OWNER",
+            new CancelInstallmentAgreementCommand("   "), CancellationToken.None);
+        Assert.Equal("CANCELLATION_REASON_REQUIRED", missingReason.ErrorCode);
+
+        var ok = await service.CancelAgreementAsync(agId, 1, "Owner", "OWNER",
+            new CancelInstallmentAgreementCommand("Customer requested cancellation"), CancellationToken.None);
+        Assert.Equal(CustomOrderPaymentError.None, ok.Error);
+        Assert.Equal("CANCELLED", ok.Data!.AgreementStatus);
+        Assert.True(ok.Data.RequiresRefundReview);
+    }
+
     private static CreateCustomOrderInstallmentCommand ValidCreateCommand(
         DateOnly[] dates,
         decimal initialAmount,
@@ -304,6 +383,19 @@ public sealed class CustomOrderInstallmentTests
         public Task<InstallmentAgreementDetailsDto?> GetByQuotationIdAsync(int quotationId, CancellationToken ct) => Task.FromResult(_stored);
         public Task<InstallmentAgreementDetailsDto?> GetByAgreementIdAsync(int agreementId, CancellationToken ct) => Task.FromResult(_stored);
         public Task<GuaranteeDocumentRecord?> GetGuaranteeDocumentAsync(int agreementId, CancellationToken ct) => Task.FromResult<GuaranteeDocumentRecord?>(null);
+        public Task<UniversalInstallmentWorkspaceDto> GetUniversalWorkspaceAsync(bool includeCustom, bool includeRetail, string? sourceType, string? status, int? planCount, string? search, CancellationToken ct) =>
+            Task.FromResult(new UniversalInstallmentWorkspaceDto(new UniversalInstallmentSummaryDto(0, 0, 0m, 0, 0m, 0, 0m, 0, 0), Array.Empty<UniversalInstallmentCardDto>()));
+        public Task<CustomOrderPaymentResult<InstallmentAgreementDetailsDto>> EditAgreementAsync(int agreementId, int actorId, bool isOwner, EditInstallmentAgreementCommand command, CancellationToken ct) =>
+            Task.FromResult(new CustomOrderPaymentResult<InstallmentAgreementDetailsDto>(_stored!));
+        public Task<CustomOrderPaymentResult<InstallmentAgreementDetailsDto>> CancelAgreementAsync(int agreementId, int actorId, string actorName, string cancellationReason, CancellationToken ct)
+        {
+            _stored = _stored! with { AgreementStatus = "CANCELLED", CancellationReason = cancellationReason, CancelledByName = actorName, RequiresRefundReview = _stored.TotalPaid > 0m };
+            return Task.FromResult(new CustomOrderPaymentResult<InstallmentAgreementDetailsDto>(_stored));
+        }
+        public Task<CustomOrderPaymentResult<InstallmentAgreementDetailsDto>> ConfirmDeliveryAsync(int agreementId, int actorId, CancellationToken ct) =>
+            Task.FromResult(new CustomOrderPaymentResult<InstallmentAgreementDetailsDto>(_stored! with { DeliveryConfirmed = true }));
+        public Task<CustomOrderPaymentResult<InstallmentPaymentConfirmationDto>> RegisterRetailAgreementAsync(int actorId, string actorName, RegisterRetailInstallmentCommand command, CancellationToken ct) =>
+            throw new NotImplementedException();
     }
 
     private sealed class FakePaymentRepo : ICustomOrderPaymentRepository

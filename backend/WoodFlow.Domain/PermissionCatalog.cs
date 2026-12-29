@@ -12,6 +12,8 @@ public static class PermissionCatalog
         Module("dashboard", "Dashboard", "Welcome dashboard navigation", "view"),
         Module("sales", "Sales & Billing", "Billing access; posted business records must be retained", "view", "create", "edit"),
         Module("quotations", "Quotations", "Quotation access; deletion is for eligible drafts only", "view", "create", "edit", "delete"),
+        Module("installments", "Installment Payments", "Installment management; assistants record payments only, owner controls edits and cancellations", "view", "create"),
+        Module("full_payments", "Full Payments", "Full payment management (Member 1); assistants record payments when permitted", "view", "create"),
         Module("inventory", "Inventory", "Inventory access; deletion must respect business history", "view", "create", "edit", "delete"),
         Module("production", "Production", "Production access; historical work records must be retained", "view", "create", "edit"),
         Module("reports", "Reports", "Read business reports", "view")

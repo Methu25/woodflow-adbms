@@ -90,7 +90,19 @@ public sealed record InstallmentAgreementDetailsDto(
     string? LinkedJobStage,
     DateTimeOffset CreatedAt,
     IReadOnlyList<InstallmentScheduleItemDto> Schedule,
-    IReadOnlyList<CustomOrderPaymentReceiptDto> Payments);
+    IReadOnlyList<CustomOrderPaymentReceiptDto> Payments,
+    int? RetailInvoiceId = null,
+    string? OrderReference = null,
+    string DisplayStatus = "ONGOING",
+    decimal OverdueAmount = 0m,
+    bool DeliveryConfirmed = false,
+    DateTimeOffset? DeliveryConfirmedAt = null,
+    string? CancellationReason = null,
+    string? CancelledByName = null,
+    DateTimeOffset? CancelledAt = null,
+    bool RequiresRefundReview = false,
+    bool RequiresProductionReview = false,
+    string? LastAdjustmentReason = null);
 
 public sealed record CreateCustomOrderInstallmentCommand(
     int QuotationId,
@@ -140,3 +152,109 @@ public sealed record GuaranteeDocumentRecord(
     string? FileName,
     string? ContentType,
     string? StorageKey);
+
+public sealed record UniversalInstallmentSummaryDto(
+    int TotalAgreements,
+    int OngoingAgreements,
+    decimal TotalOutstandingBalance,
+    int DueTodayCount,
+    decimal DueTodayAmount,
+    int OverdueAgreements,
+    decimal OverdueAmount,
+    int CompletedAgreements,
+    int CancelledAgreements,
+    int OngoingCustomAgreements = 0,
+    int OngoingRetailAgreements = 0,
+    int OverdueCustomAgreements = 0,
+    int OverdueRetailAgreements = 0,
+    int CancelledCustomAgreements = 0,
+    int CancelledRetailAgreements = 0);
+
+public sealed record UniversalInstallmentCardDto(
+    int AgreementId,
+    string AgreementNumber,
+    string SourceType,
+    int? CustomOrderId,
+    int? QuotationId,
+    int? RetailInvoiceId,
+    string OrderReference,
+    int CustomerId,
+    string CustomerName,
+    string? CustomerPhone,
+    string CollectionOption,
+    int InstallmentCount,
+    decimal FinalInstallmentTotal,
+    decimal TotalPaid,
+    decimal RemainingBalance,
+    int? CurrentInstallmentNumber,
+    DateOnly? NextDueDate,
+    decimal NextDueAmount,
+    decimal OverdueAmount,
+    int OverdueCount,
+    int DueTodayCount,
+    string AgreementStatus,
+    string DisplayStatus,
+    bool DeliveryEligible,
+    bool DeliveryConfirmed,
+    decimal ProgressPercent,
+    DateTimeOffset CreatedAt);
+
+public sealed record UniversalInstallmentWorkspaceDto(
+    UniversalInstallmentSummaryDto Summary,
+    IReadOnlyList<UniversalInstallmentCardDto> Agreements);
+
+public sealed record PaymentAllocationStepDto(
+    int InstallmentNumber,
+    DateOnly DueDate,
+    decimal ScheduledAmount,
+    decimal PreviouslyPaid,
+    decimal AppliedAmount,
+    decimal DiscountApplied,
+    decimal RemainingAfter,
+    string ResultingStatus);
+
+public sealed record PaymentAllocationPreviewDto(
+    decimal AmountPaid,
+    decimal CompletionDiscountApplied,
+    decimal CurrentRemainingBalance,
+    decimal NewRemainingBalance,
+    bool WillCompleteAgreement,
+    IReadOnlyList<PaymentAllocationStepDto> Allocations);
+
+public sealed record EditInstallmentAgreementCommand(
+    string? GuarantorName,
+    string? GuarantorPhone,
+    string? GuarantorNic,
+    string? GuarantorAddress,
+    string? GuaranteeNotes,
+    string? CollectionOption,
+    string? ChargeType,
+    decimal? ChargeValue,
+    decimal? CompletionDiscountPercent,
+    IReadOnlyList<DateOnly>? FutureDueDates,
+    string? AdjustmentReason);
+
+public sealed record CancelInstallmentAgreementCommand(
+    string CancellationReason);
+
+public sealed record RegisterRetailInstallmentCommand(
+    int? RetailInvoiceId,
+    string? RetailOrderNumber,
+    int CustomerId,
+    decimal OriginalBillTotal,
+    bool IsTrustedCustomer,
+    string GuarantorName,
+    string GuarantorPhone,
+    string GuarantorNic,
+    string GuarantorAddress,
+    string? GuaranteeNotes,
+    string CollectionOption,
+    int InstallmentCount,
+    string ChargeType,
+    decimal ChargeValue,
+    decimal? CompletionDiscountPercent,
+    IReadOnlyList<DateOnly> DueDates,
+    decimal InitialPaymentAmount,
+    string InitialPaymentMethod,
+    string? InitialReceiptReference,
+    string? IdempotencyKey);

@@ -550,6 +550,16 @@ export class CustomQuotationsComponent {
     if (q) {
       this.paymentIdempotencyKey.set(this.generateIdempotencyKey(q.quotationId, plan === 'INSTALLMENTS' ? 'inst' : 'full'));
     }
+    if (plan === 'INSTALLMENTS' && !this.isOwner() && this.feedback) {
+      void this.feedback.notify(
+        {
+          title: 'Owner Authorization Required',
+          message: 'Only the Owner can approve a trusted customer and create an installment agreement.',
+          detail: 'You can use Pay in Full / Standard ⅓ Advance, or ask the Owner to approve this installment plan.',
+        },
+        'error',
+      );
+    }
   }
 
   private resetInstallmentFormFromPolicy(agreedPrice: number): void {

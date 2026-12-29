@@ -68,14 +68,18 @@ BEGIN
             RETURN NULL;
         END IF;
 
-        -- Ignore no-op updates
+        -- Ignore no-op updates (visiting or saving without changing any field)
         IF OLD.quotation_status IS NOT DISTINCT FROM NEW.quotation_status
            AND OLD.quantity IS NOT DISTINCT FROM NEW.quantity
            AND OLD.agreed_price IS NOT DISTINCT FROM NEW.agreed_price
            AND OLD.suggested_selling_price IS NOT DISTINCT FROM NEW.suggested_selling_price
            AND OLD.furniture_category IS NOT DISTINCT FROM NEW.furniture_category
+           AND OLD.item_name IS NOT DISTINCT FROM NEW.item_name
            AND OLD.timber_type IS NOT DISTINCT FROM NEW.timber_type
            AND OLD.furniture_description IS NOT DISTINCT FROM NEW.furniture_description
+           AND OLD.dimensions_spec IS NOT DISTINCT FROM NEW.dimensions_spec
+           AND OLD.design_notes IS NOT DISTINCT FROM NEW.design_notes
+           AND OLD.representative_name IS NOT DISTINCT FROM NEW.representative_name
            AND OLD.sketch_storage_key IS NOT DISTINCT FROM NEW.sketch_storage_key THEN
             RETURN NULL;
         END IF;

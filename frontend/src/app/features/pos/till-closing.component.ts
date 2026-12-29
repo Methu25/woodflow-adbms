@@ -26,6 +26,8 @@ export class TillClosingComponent {
   readonly auth = inject(AuthService);
   readonly permissions = inject(PermissionsService);
 
+  readonly now = new Date();
+
   readonly navTabs = [
     { label: '01 Counter POS / Billing', route: '/pos', exact: true },
     { label: '02 Invoice History & Reprint', route: '/pos/invoices', exact: false },
@@ -33,11 +35,11 @@ export class TillClosingComponent {
   ];
 
   readonly summary = signal<PosTillSummary | null>(null);
-  readonly notes5000 = signal<number>(26);
-  readonly notes1000 = signal<number>(38);
-  readonly notes500 = signal<number>(8);
-  readonly notes100 = signal<number>(12);
-  readonly coins50 = signal<number>(6);
+  readonly notes5000 = signal<number>(0);
+  readonly notes1000 = signal<number>(0);
+  readonly notes500 = signal<number>(0);
+  readonly notes100 = signal<number>(0);
+  readonly coins50 = signal<number>(0);
 
   readonly loading = signal<boolean>(false);
   readonly submitting = signal<boolean>(false);
@@ -47,14 +49,14 @@ export class TillClosingComponent {
   readonly errorMessage = signal<string>('');
 
   readonly isOwner = computed(() => this.auth.user()?.role === 'OWNER');
-  readonly cashierName = computed(() => this.auth.user()?.fullName || 'Yohan Methusael E J');
+  readonly cashierName = computed(() => this.auth.user()?.fullName || 'Showroom Cashier');
   readonly cashierRole = computed(() => (this.isOwner() ? 'Owner · Cashier' : 'Cashier'));
 
   readonly isClosed = computed(() => this.summary()?.sessionStatus === 'CLOSED');
-  readonly openingFloat = computed(() => this.summary()?.openingFloat ?? 25000);
-  readonly cashSales = computed(() => this.summary()?.cashSalesAmount ?? 148500);
-  readonly cardSales = computed(() => this.summary()?.cardSalesAmount ?? 182000);
-  readonly bankSlipSales = computed(() => this.summary()?.bankSlipAmount ?? 65000);
+  readonly openingFloat = computed(() => this.summary()?.openingFloat ?? 0);
+  readonly cashSales = computed(() => this.summary()?.cashSalesAmount ?? 0);
+  readonly cardSales = computed(() => this.summary()?.cardSalesAmount ?? 0);
+  readonly bankSlipSales = computed(() => this.summary()?.bankSlipAmount ?? 0);
   readonly grossRevenue = computed(() => this.cashSales() + this.cardSales() + this.bankSlipSales());
   readonly expectedCash = computed(() => this.openingFloat() + this.cashSales());
 
@@ -76,6 +78,7 @@ export class TillClosingComponent {
 
   loadTill(): void {
     this.loading.set(true);
+    this.errorMessage.set('');
     this.posService
       .getTillSummary()
       .pipe(
@@ -91,8 +94,10 @@ export class TillClosingComponent {
           this.notes100.set(res.notes100Count);
           this.coins50.set(res.coins50Count);
         },
-        error: () => {
-          this.errorMessage.set('Unable to load register till session.');
+        error: err => {
+          this.errorMessage.set(
+            err?.error?.message || 'Unable to load register till session from PostgreSQL.',
+          );
         },
       });
   }
@@ -135,7 +140,7 @@ export class TillClosingComponent {
           this.showCloseConfirmDialog.set(false);
           this.showZReportDialog.set(true);
           this.statusNotice.set(
-            `Day Locked · Register ${closed.tillNumber} Closed · Z-Report #${closed.zReportNumber} finalized.`,
+            `Day Locked · Register ${closed.tillNumber} Closed · Z-Report #${closed.zReportNumber} finalized in PostgreSQL.`,
           );
         },
         error: err => {

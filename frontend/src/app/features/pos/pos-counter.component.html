@@ -23,8 +23,8 @@
           <path d="M2 6.5H14M5 1.8V3.8M11 1.8V3.8" stroke="#1685C5" stroke-width="1.4" stroke-linecap="round" />
         </svg>
         <div>
-          <p class="date-label">Fri, 13 Nov 2026</p>
-          <p class="showroom-sub">14:22 PM · {{ tillNumber() }} {{ tillStatus() === 'CLOSED' ? 'closed' : 'open' }}</p>
+          <p class="date-label">{{ now | date:'EEE, dd MMM yyyy' }}</p>
+          <p class="showroom-sub">{{ now | date:'hh:mm a' }} · {{ tillNumber() }} {{ tillStatus() === 'CLOSED' ? 'closed' : 'open' }}</p>
         </div>
       </div>
 
@@ -223,10 +223,10 @@
         <!-- Customer Selector Row -->
         <div class="customer-box">
           <div class="cust-left" (click)="cycleCustomer()" title="Click to switch registered showroom customer">
-            <span class="cust-avatar">{{ selectedCustomer()?.initial || 'N' }}</span>
+            <span class="cust-avatar">{{ selectedCustomer()?.initial || 'W' }}</span>
             <div>
-              <p class="cust-name">{{ selectedCustomer()?.fullName || 'Nimal Silva' }}</p>
-              <p class="cust-sub">{{ selectedCustomer()?.subtitle || '+94 77 123 4567 · Walk-in' }}</p>
+              <p class="cust-name">{{ selectedCustomer()?.fullName || 'Walk-in Customer' }}</p>
+              <p class="cust-sub">{{ selectedCustomer()?.subtitle || 'Select or add customer' }}</p>
             </div>
           </div>
           <button type="button" class="btn-add-cust" (click)="openAddCustomerDrawer()">

@@ -26,6 +26,9 @@ export class InvoiceHistoryComponent {
   readonly auth = inject(AuthService);
   readonly permissions = inject(PermissionsService);
 
+  readonly now = new Date();
+  readonly todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' });
+
   readonly navTabs = [
     { label: '01 Counter POS / Billing', route: '/pos', exact: true },
     { label: '02 Invoice History & Reprint', route: '/pos/invoices', exact: false },
@@ -39,33 +42,34 @@ export class InvoiceHistoryComponent {
   readonly currentPage = signal<number>(1);
 
   readonly invoices = signal<PosInvoice[]>([]);
-  readonly totalCount = signal<number>(48);
+  readonly totalCount = signal<number>(0);
+  readonly pendingCount = signal<number>(0);
   readonly selectedInvoice = signal<PosInvoice | null>(null);
   readonly loading = signal<boolean>(false);
   readonly submitting = signal<boolean>(false);
   readonly feedbackMessage = signal<string>('');
   readonly errorMessage = signal<string>('');
 
-  // Inline Quick Void inputs (Screen 02 right card)
-  readonly inlinePin = signal<string>('1234');
-  readonly inlineReason = signal<string>('Customer requested cancellation');
+  readonly inlinePin = signal<string>('');
+  readonly inlineReason = signal<string>('');
 
-  // Figma 196:470 Drawer & 196:512 Multi-Step Void/Refund & 196:417 Receipt Dialog
   readonly showDetailDrawer = signal<boolean>(false);
   readonly showReprintDialog = signal<boolean>(false);
   readonly showMultiStepVoidModal = signal<boolean>(false);
   readonly selectedVoidItemIds = signal<number[]>([]);
-  readonly modalVoidReason = signal<string>('Customer requested exchange for Kandy King Teak Bed');
-  readonly modalOwnerPin = signal<string>('1234');
+  readonly modalVoidReason = signal<string>('');
+  readonly modalOwnerPin = signal<string>('');
 
   readonly isOwner = computed(() => this.auth.user()?.role === 'OWNER');
-  readonly cashierName = computed(() => this.auth.user()?.fullName || 'Yohan Methusael E J');
+  readonly cashierName = computed(() => this.auth.user()?.fullName || 'Showroom Cashier');
   readonly cashierRole = computed(() => (this.isOwner() ? 'Owner · Cashier' : 'Cashier'));
 
   readonly pagedInvoices = computed(() => {
     const start = (this.currentPage() - 1) * 8;
     return this.invoices().slice(start, start + 8);
   });
+
+  readonly totalPages = computed(() => Math.max(1, Math.ceil(this.invoices().length / 8)));
 
   readonly selectedUnitsCount = computed(() =>
     (this.selectedInvoice()?.items ?? []).reduce((sum, i) => sum + i.quantity, 0),
@@ -94,7 +98,7 @@ export class InvoiceHistoryComponent {
       .listInvoices(
         this.searchQuery(),
         this.selectedPayment(),
-        this.filterTodayOnly() ? '2026-11-13' : '',
+        this.filterTodayOnly() ? this.todayIso : '',
       )
       .pipe(
         takeUntilDestroyed(this.destroyRef),
@@ -103,13 +107,16 @@ export class InvoiceHistoryComponent {
       .subscribe({
         next: res => {
           this.invoices.set(res.invoices);
-          this.totalCount.set(res.totalCount || res.invoices.length);
+          this.totalCount.set(res.totalCount);
+          this.pendingCount.set(res.pendingCount);
           const curId = this.selectedInvoice()?.invoiceId;
           const match = res.invoices.find(i => i.invoiceId === curId) ?? res.invoices[0] ?? null;
           this.selectedInvoice.set(match);
         },
-        error: () => {
-          this.errorMessage.set('Unable to load counter invoice history.');
+        error: err => {
+          this.errorMessage.set(
+            err?.error?.message || 'Unable to load counter invoice history from PostgreSQL.',
+          );
         },
       });
   }
@@ -146,7 +153,9 @@ export class InvoiceHistoryComponent {
       return;
     }
     const firstActive = inv.items.filter(i => !i.isRefunded).map(i => i.itemId);
-    this.selectedVoidItemIds.set(firstActive.slice(0, 1));
+    this.selectedVoidItemIds.set(firstActive);
+    this.modalVoidReason.set('');
+    this.modalOwnerPin.set('');
     this.errorMessage.set('');
     this.showMultiStepVoidModal.set(true);
   }
@@ -179,8 +188,10 @@ export class InvoiceHistoryComponent {
       .subscribe({
         next: updated => {
           this.selectedInvoice.set(updated);
+          this.inlinePin.set('');
+          this.inlineReason.set('');
           this.feedbackMessage.set(
-            `Invoice #${updated.invoiceNumber} marked ${updated.invoiceStatus} and showroom stock restored.`,
+            `Invoice #${updated.invoiceNumber} marked ${updated.invoiceStatus} and showroom stock restored in PostgreSQL.`,
           );
           this.loadHistory();
         },
@@ -215,7 +226,7 @@ export class InvoiceHistoryComponent {
           this.selectedInvoice.set(updated);
           this.showMultiStepVoidModal.set(false);
           this.feedbackMessage.set(
-            `Invoice #${updated.invoiceNumber} updated (${updated.invoiceStatus}) and audit_logs recorded.`,
+            `Invoice #${updated.invoiceNumber} updated (${updated.invoiceStatus}) and audit_logs recorded in PostgreSQL.`,
           );
           this.loadHistory();
         },

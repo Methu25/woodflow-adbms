@@ -39,6 +39,7 @@ export class PosCounterComponent {
   readonly auth = inject(AuthService);
   readonly permissions = inject(PermissionsService);
 
+  readonly now = new Date();
   readonly categories = ['All Items', 'Living Room', 'Bedroom', 'Dining Room'];
   readonly selectedCategory = signal<string>('All Items');
   readonly searchQuery = signal<string>('');
@@ -48,7 +49,7 @@ export class PosCounterComponent {
   readonly activeOrders = signal<PosActiveOrder[]>([]);
   readonly tillNumber = signal<string>('Till #01');
   readonly tillStatus = signal<'OPEN' | 'CLOSED'>('OPEN');
-  readonly lowStockCount = signal<number>(3);
+  readonly lowStockCount = signal<number>(0);
 
   readonly loading = signal<boolean>(false);
   readonly loadError = signal<string>('');
@@ -57,15 +58,13 @@ export class PosCounterComponent {
   readonly rightTab = signal<'BILL' | 'ORDERS'>('BILL');
   readonly selectedCustomer = signal<PosCustomer | null>(null);
   readonly cart = signal<PosCartItem[]>([]);
-  private initialCartSeeded = false;
 
   readonly customOrderDepositMode = signal<boolean>(false);
-  readonly discountPreset = signal<number>(10);
+  readonly discountPreset = signal<number>(0);
   readonly paymentMode = signal<PosPaymentMode>('CASH');
   readonly paymentReference = signal<string>('');
-  readonly cashReceivedInput = signal<number>(100000);
+  readonly cashReceivedInput = signal<number>(0);
 
-  // Drawers, Dialogs & States matching Figma sub-screens
   readonly showAddCustomerDrawer = signal<boolean>(false);
   readonly newCustomerName = signal<string>('');
   readonly newCustomerPhone = signal<string>('');
@@ -74,7 +73,7 @@ export class PosCounterComponent {
   readonly customerFormError = signal<string>('');
 
   readonly showPaymentRefDialog = signal<boolean>(false);
-  readonly tempPaymentRef = signal<string>('BOC-SLIP-20261113-884');
+  readonly tempPaymentRef = signal<string>('');
   readonly paymentRefError = signal<string>('');
 
   readonly showClearBillDialog = signal<boolean>(false);
@@ -90,7 +89,7 @@ export class PosCounterComponent {
   ];
 
   readonly isOwner = computed(() => this.auth.user()?.role === 'OWNER');
-  readonly cashierName = computed(() => this.auth.user()?.fullName || 'Yohan Methusael E J');
+  readonly cashierName = computed(() => this.auth.user()?.fullName || 'Showroom Cashier');
   readonly cashierRole = computed(() => (this.isOwner() ? 'Owner · Cashier' : 'Cashier'));
 
   readonly totalCartUnits = computed(() => this.cart().reduce((sum, c) => sum + c.quantity, 0));
@@ -130,33 +129,18 @@ export class PosCounterComponent {
           this.products.set(res.products);
           this.customers.set(res.customers);
           this.activeOrders.set(res.activeOrders);
-          this.tillNumber.set(res.tillNumber || 'Till #01');
-          this.tillStatus.set(res.tillStatus || 'OPEN');
-          this.lowStockCount.set(res.lowStockCount || 3);
+          this.tillNumber.set(res.tillNumber);
+          this.tillStatus.set(res.tillStatus);
+          this.lowStockCount.set(res.lowStockCount);
 
           if (!this.selectedCustomer() && res.customers.length > 0) {
-            const nimal = res.customers.find(c => c.fullName.toLowerCase().includes('nimal')) ?? res.customers[0];
-            this.selectedCustomer.set(nimal);
-          }
-
-          if (!this.initialCartSeeded && res.products.length > 0) {
-            this.initialCartSeeded = true;
-            const lounge = res.products.find(p => p.skuCode === 'FF-LIV-001' && p.currentStock > 0);
-            const dining = res.products.find(p => p.skuCode === 'FF-DIN-002' && p.currentStock > 0);
-            const seeded: PosCartItem[] = [];
-            if (lounge) seeded.push({ product: lounge, quantity: 1 });
-            if (dining) seeded.push({ product: dining, quantity: 1 });
-            if (seeded.length > 0) {
-              this.cart.set(seeded);
-              const sub = seeded.reduce((s, x) => s + x.product.retailPrice * x.quantity, 0);
-              const estTotal = this.isOwner() ? Math.round(sub * 0.9) : sub;
-              this.cashReceivedInput.set(Math.max(100000, Math.ceil(estTotal / 5000) * 5000));
-            }
+            this.selectedCustomer.set(res.customers[0]);
           }
         },
-        error: () => {
+        error: err => {
           this.loadError.set(
-            'Unable to reach PosCounterController API (/api/pos/context). Check PostgreSQL service status.',
+            err?.error?.message ||
+              'Unable to reach PosCounterController API (/api/pos/context). Check PostgreSQL and HTTPS backend status.',
           );
         },
       });
@@ -199,7 +183,7 @@ export class PosCounterComponent {
     }
 
     if (this.cashReceivedInput() < this.totalPayable()) {
-      this.cashReceivedInput.set(Math.ceil(this.totalPayable() / 1000) * 1000);
+      this.cashReceivedInput.set(Math.ceil(this.totalPayable() / 5000) * 5000);
     }
   }
 
@@ -234,6 +218,7 @@ export class PosCounterComponent {
 
   confirmClearBill(): void {
     this.cart.set([]);
+    this.cashReceivedInput.set(0);
     this.showClearBillDialog.set(false);
     this.checkoutFailedMessage.set('');
   }
@@ -292,10 +277,7 @@ export class PosCounterComponent {
     this.paymentMode.set(mode);
     if (mode !== 'CASH') {
       this.paymentRefError.set('');
-      this.tempPaymentRef.set(
-        this.paymentReference() ||
-          (mode === 'CARD' ? 'POS-VISA-8841' : 'BOC-SLIP-20261113-884'),
-      );
+      this.tempPaymentRef.set(this.paymentReference());
       this.showPaymentRefDialog.set(true);
     }
   }
@@ -354,6 +336,8 @@ export class PosCounterComponent {
           this.lastCompletedInvoice.set(invoice);
           this.showReceiptDialog.set(true);
           this.cart.set([]);
+          this.cashReceivedInput.set(0);
+          this.paymentReference.set('');
           this.loadCounter();
         },
         error: err => {

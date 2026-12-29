@@ -74,13 +74,13 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
                     till_number VARCHAR(20) NOT NULL DEFAULT 'Till #01',
                     opening_float DECIMAL(12,2) NOT NULL DEFAULT 25000.00,
                     opened_at VARCHAR(20) NOT NULL DEFAULT '08:30 AM',
-                    notes_5000_count INT NOT NULL DEFAULT 26,
-                    notes_1000_count INT NOT NULL DEFAULT 38,
-                    notes_500_count INT NOT NULL DEFAULT 8,
-                    notes_100_count INT NOT NULL DEFAULT 12,
-                    coins_50_count INT NOT NULL DEFAULT 6,
-                    counted_cash_amount DECIMAL(12,2) NOT NULL DEFAULT 173500.00,
-                    expected_cash_amount DECIMAL(12,2) NOT NULL DEFAULT 173500.00,
+                    notes_5000_count INT NOT NULL DEFAULT 5,
+                    notes_1000_count INT NOT NULL DEFAULT 0,
+                    notes_500_count INT NOT NULL DEFAULT 0,
+                    notes_100_count INT NOT NULL DEFAULT 0,
+                    coins_50_count INT NOT NULL DEFAULT 0,
+                    counted_cash_amount DECIMAL(12,2) NOT NULL DEFAULT 25000.00,
+                    expected_cash_amount DECIMAL(12,2) NOT NULL DEFAULT 25000.00,
                     variance_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
                     gross_day_revenue DECIMAL(12,2) NOT NULL DEFAULT 0.00,
                     safe_deposit_cash DECIMAL(12,2) NOT NULL DEFAULT 0.00,
@@ -931,6 +931,15 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             bankSales = r.GetDecimal(5);
         }
 
+        var initialExpected = 25000.00m + cashSales;
+        var rem = initialExpected;
+        var init5000 = (int)(rem / 5000m); rem %= 5000m;
+        var init1000 = (int)(rem / 1000m); rem %= 1000m;
+        var init500 = (int)(rem / 500m); rem %= 500m;
+        var init100 = (int)(rem / 100m); rem %= 100m;
+        var init50 = (int)(rem / 50m);
+        var initCounted = CounterReceiptService.ComputeCountedCash(init5000, init1000, init500, init100, init50);
+
         const string ensureSessionSql = """
             INSERT INTO public.pos_till_sessions (
                 session_date, till_number, opening_float, opened_at,
@@ -938,8 +947,8 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
                 counted_cash_amount, expected_cash_amount, variance_amount
             ) VALUES (
                 @date, 'Till #01', 25000.00, '08:30 AM',
-                5, 0, 0, 0, 0,
-                25000.00, 25000.00, 0.00
+                @n5000, @n1000, @n500, @n100, @c50,
+                @counted, @expected, @variance
             )
             ON CONFLICT (session_date) DO NOTHING;
 
@@ -953,6 +962,14 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
 
         await using var cmd = new NpgsqlCommand(ensureSessionSql, conn);
         cmd.Parameters.AddWithValue("date", date.ToDateTime(TimeOnly.MinValue));
+        cmd.Parameters.AddWithValue("n5000", init5000);
+        cmd.Parameters.AddWithValue("n1000", init1000);
+        cmd.Parameters.AddWithValue("n500", init500);
+        cmd.Parameters.AddWithValue("n100", init100);
+        cmd.Parameters.AddWithValue("c50", init50);
+        cmd.Parameters.AddWithValue("counted", initCounted);
+        cmd.Parameters.AddWithValue("expected", initialExpected);
+        cmd.Parameters.AddWithValue("variance", initCounted - initialExpected);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         await reader.ReadAsync(ct);
 

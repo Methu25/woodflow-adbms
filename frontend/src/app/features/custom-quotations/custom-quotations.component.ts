@@ -12,6 +12,8 @@ import {
   CustomOrderPaymentReceipt,
   CustomQuotation,
   CustomQuotationsService,
+  InstallmentAgreementDetails,
+  InstallmentPolicy,
   QuotationDiscountSettings,
   QuotationSummaryCounts,
   SaveCustomQuotationRequest,
@@ -68,8 +70,11 @@ export class CustomQuotationsComponent {
   readonly selectedQuotation = signal<CustomQuotation | null>(null);
 
   // Full-payment & persisted receipt state
+  readonly paymentPlanChoice = signal<'FULL' | 'INSTALLMENTS'>('FULL');
   readonly activeReceipt = signal<CustomOrderPaymentReceipt | null>(null);
   readonly receiptLoading = signal<boolean>(false);
+  readonly activeAgreement = signal<InstallmentAgreementDetails | null>(null);
+  readonly agreementLoading = signal<boolean>(false);
   readonly paymentMethod = signal<'CASH' | 'CARD' | 'BANK_TRANSFER'>('CASH');
   readonly selectedPaymentMode = signal<'ADVANCE' | 'CUSTOM' | 'FULL'>('ADVANCE');
   readonly paymentAmountInput = signal<number>(0);
@@ -81,6 +86,110 @@ export class CustomQuotationsComponent {
   readonly paymentIdempotencyKey = signal<string>('');
   readonly paymentNowLabel = signal<string>('');
   readonly whatsappBusy = signal<boolean>(false);
+
+  // Installment policy (loaded from DB — never hardcoded)
+  readonly installmentPolicy = signal<InstallmentPolicy>({
+    defaultChargeType: 'PERCENT',
+    defaultChargeValue: 5,
+    defaultCompletionDiscountPercent: 3,
+    minInitialPaymentPercent: 50,
+    updatedAt: '',
+  });
+  readonly showInstallmentPolicyModal = signal<boolean>(false);
+  readonly instPolicyChargeType = signal<'PERCENT' | 'FIXED'>('PERCENT');
+  readonly instPolicyChargeValue = signal<number>(5);
+  readonly instPolicyCompletionDiscount = signal<number>(3);
+  readonly instPolicyMinInitial = signal<number>(50);
+
+  // Installment agreement creation form signals
+  readonly instTrustedCustomer = signal<boolean>(false);
+  readonly instGuarantorName = signal<string>('');
+  readonly instGuarantorPhone = signal<string>('');
+  readonly instGuarantorNic = signal<string>('');
+  readonly instGuarantorAddress = signal<string>('');
+  readonly instGuaranteeNotes = signal<string>('');
+  readonly instGuaranteeFile = signal<File | null>(null);
+  readonly instGuaranteePreview = signal<string | null>(null);
+  readonly instCollectionOption = signal<'KEEP_IN_SHOP' | 'EARLY_COLLECTION'>('KEEP_IN_SHOP');
+  readonly instPlanCount = signal<3 | 6>(3);
+  readonly instChargeType = signal<'PERCENT' | 'FIXED'>('PERCENT');
+  readonly instChargeValue = signal<number>(5);
+  readonly instCompletionDiscountPercent = signal<number>(3);
+  readonly instInitialPayment = signal<number>(0);
+  readonly instDueDates = signal<string[]>([]);
+
+  // Subsequent installment collection signals (in Order Details)
+  readonly nextPayAmount = signal<number>(0);
+  readonly nextPayMethod = signal<'CASH' | 'CARD' | 'BANK_TRANSFER'>('CASH');
+  readonly nextPayReference = signal<string>('');
+  readonly nextPayConfirmed = signal<boolean>(false);
+  readonly nextPayProofFile = signal<File | null>(null);
+  readonly nextPayProofPreview = signal<string | null>(null);
+  readonly nextPaySubmitting = signal<boolean>(false);
+  readonly nextPayIdempotencyKey = signal<string>('');
+
+  readonly instAdditionalChargeAmount = computed(() => {
+    const orig = this.paymentAgreedTotal();
+    const val = Math.max(0, this.num(this.instChargeValue()));
+    return this.instChargeType() === 'FIXED'
+      ? this.round2(val)
+      : this.round2((orig * val) / 100);
+  });
+  readonly instFinalTotal = computed(() =>
+    this.round2(this.paymentAgreedTotal() + this.instAdditionalChargeAmount()),
+  );
+  readonly instMinInitialPercent = computed(() =>
+    Math.max(50, this.num(this.installmentPolicy().minInitialPaymentPercent)),
+  );
+  readonly instMinInitialAmount = computed(() =>
+    this.round2((this.instFinalTotal() * this.instMinInitialPercent()) / 100),
+  );
+  readonly instRemainingAfterInitial = computed(() =>
+    this.round2(Math.max(0, this.instFinalTotal() - this.num(this.instInitialPayment()))),
+  );
+  readonly instEligibleCompletionDiscount = computed(() => {
+    if (this.instCollectionOption() !== 'KEEP_IN_SHOP') return 0;
+    const pct = Math.min(50, Math.max(0, this.num(this.instCompletionDiscountPercent())));
+    return this.round2((this.instFinalTotal() * pct) / 100);
+  });
+  readonly instSchedulePreview = computed(() => {
+    const count = this.instPlanCount();
+    const rem = this.instRemainingAfterInitial();
+    const dates = this.instDueDates();
+    const base = Math.floor((rem / count) * 100) / 100;
+    const rows: { num: number; dueDate: string; amount: number }[] = [];
+    let allocated = 0;
+    for (let i = 0; i < count; i++) {
+      const amt = i < count - 1 ? base : this.round2(rem - allocated);
+      allocated += amt;
+      rows.push({ num: i + 1, dueDate: dates[i] ?? '', amount: Math.max(0, amt) });
+    }
+    return rows;
+  });
+  readonly instValidationError = computed(() => {
+    if (!this.isOwner()) return 'Only the Owner can approve a trusted customer installment agreement.';
+    if (!this.instTrustedCustomer()) return 'Confirm trusted-customer approval before continuing.';
+    if (
+      !this.instGuarantorName().trim() ||
+      !this.instGuarantorPhone().trim() ||
+      !this.instGuarantorNic().trim() ||
+      !this.instGuarantorAddress().trim()
+    ) {
+      return 'Guarantor name, phone, NIC/ID, and address are required.';
+    }
+    const total = this.instFinalTotal();
+    const min = this.instMinInitialAmount();
+    const init = this.round2(this.num(this.instInitialPayment()));
+    if (init < min) return `Initial payment must be at least ${this.instMinInitialPercent()}% (${this.formatLkr(min)}).`;
+    if (init >= total) return 'Initial payment covers 100% — please switch to Pay in Full.';
+    const dates = this.instDueDates();
+    if (dates.length !== this.instPlanCount()) return `Enter all ${this.instPlanCount()} custom due dates.`;
+    for (let i = 0; i < dates.length; i++) {
+      if (!dates[i]) return 'All installment due dates are required.';
+      if (i > 0 && dates[i] <= dates[i - 1]) return 'Custom installment due dates must be in strictly ascending order.';
+    }
+    return '';
+  });
 
   readonly paymentAgreedTotal = computed(() =>
     this.round2(this.num(this.selectedQuotation()?.pricing?.agreedPrice)),
@@ -160,8 +269,8 @@ export class CustomQuotationsComponent {
   // Live Pricing Formula (matches PostgreSQL fn_calculate_quotation_pricing):
   // 1. Unit cost = raw + delivery + finishing + other; Total cost = unit cost * quantity
   // 2. Profit = markup on total cost
-  // 3. Tax (%) applied first on price after profit
-  // 4. Discount (%) applied on taxed price
+  // 3. Discount (%) applied first on price after profit
+  // 4. Optional Tax (%) applied on the discounted price
   readonly effectiveQuantity = computed(() => Math.max(1, Math.floor(this.num(this.quantity()))));
   readonly unitEstimatedCost = computed(() =>
     this.round2(
@@ -177,15 +286,17 @@ export class CustomQuotationsComponent {
   readonly priceAfterProfit = computed(() =>
     this.round2(this.totalEstimatedCost() * (1 + Math.max(0, this.num(this.profitPercent())) / 100)),
   );
-  readonly taxAmount = computed(() =>
-    this.round2(this.priceAfterProfit() * (Math.max(0, this.num(this.taxPercent())) / 100)),
-  );
-  readonly priceAfterTax = computed(() => this.round2(this.priceAfterProfit() + this.taxAmount()));
   readonly discountAmount = computed(() =>
-    this.round2(this.priceAfterTax() * (Math.max(0, this.num(this.discountPercent())) / 100)),
+    this.round2(this.priceAfterProfit() * (Math.max(0, this.num(this.discountPercent())) / 100)),
+  );
+  readonly priceAfterDiscount = computed(() =>
+    this.round2(this.priceAfterProfit() - this.discountAmount()),
+  );
+  readonly taxAmount = computed(() =>
+    this.round2(this.priceAfterDiscount() * (Math.max(0, this.num(this.taxPercent())) / 100)),
   );
   readonly suggestedSellingPrice = computed(() =>
-    this.round2(this.priceAfterTax() - this.discountAmount()),
+    this.round2(this.priceAfterDiscount() + this.taxAmount()),
   );
   readonly previewMinDeposit = computed(() => {
     const base = this.agreedPrice() && this.agreedPrice()! > 0 ? this.agreedPrice()! : this.suggestedSellingPrice();
@@ -204,6 +315,50 @@ export class CustomQuotationsComponent {
   constructor() {
     this.permissions.refresh().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
     this.loadWorkspace();
+    this.loadInstallmentPolicy();
+  }
+
+  loadInstallmentPolicy(): void {
+    this.service
+      .getInstallmentPolicy()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: policy => {
+          this.installmentPolicy.set(policy);
+          this.instPolicyChargeType.set(policy.defaultChargeType);
+          this.instPolicyChargeValue.set(policy.defaultChargeValue);
+          this.instPolicyCompletionDiscount.set(policy.defaultCompletionDiscountPercent);
+          this.instPolicyMinInitial.set(policy.minInitialPaymentPercent);
+        },
+        error: () => {},
+      });
+  }
+
+  saveInstallmentPolicy(): void {
+    this.clearMessages();
+    this.saving.set(true);
+    this.service
+      .updateInstallmentPolicy({
+        defaultChargeType: this.instPolicyChargeType(),
+        defaultChargeValue: this.num(this.instPolicyChargeValue()),
+        defaultCompletionDiscountPercent: this.num(this.instPolicyCompletionDiscount()),
+        minInitialPaymentPercent: this.num(this.instPolicyMinInitial()),
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: updated => {
+          this.installmentPolicy.set(updated);
+          this.showInstallmentPolicyModal.set(false);
+          void this.feedback.notify({
+            title: 'Installment Policy Updated',
+            message: `Default charge: ${updated.defaultChargeType === 'FIXED' ? this.formatLkr(updated.defaultChargeValue) : updated.defaultChargeValue + '%'}, minimum initial payment: ${updated.minInitialPaymentPercent}%, Option A completion discount: ${updated.defaultCompletionDiscountPercent}%.`,
+          }, 'success');
+        },
+        error: err => this.showError('Could Not Update Installment Policy', this.extractError(err, 'Unable to update installment policy.')),
+      });
   }
 
   loadWorkspace(): void {
@@ -310,11 +465,43 @@ export class CustomQuotationsComponent {
     this.showPaymentScreen.set(false);
     this.showReceiptScreen.set(false);
     this.activeReceipt.set(null);
+    this.activeAgreement.set(null);
     this.showEditor.set(true);
 
     if (item.quotationStatus === 'CONVERTED') {
       this.loadPersistedReceipt(item.quotationId);
+      this.loadPersistedAgreement(item.quotationId);
     }
+  }
+
+  loadPersistedAgreement(quotationId: number): void {
+    this.agreementLoading.set(true);
+    this.service
+      .getInstallmentAgreement(quotationId)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.agreementLoading.set(false)),
+      )
+      .subscribe({
+        next: agreement => {
+          this.activeAgreement.set(agreement);
+          this.prepareNextInstallmentForm(agreement);
+        },
+        error: () => this.activeAgreement.set(null),
+      });
+  }
+
+  private prepareNextInstallmentForm(agreement: InstallmentAgreementDetails): void {
+    const nextItem = agreement.schedule.find(s => s.itemStatus !== 'PAID');
+    const suggested = nextItem
+      ? Math.min(nextItem.remainingAmount, agreement.finalAmountDueAfterDiscount)
+      : agreement.finalAmountDueAfterDiscount;
+    this.nextPayAmount.set(this.round2(suggested));
+    this.nextPayMethod.set('CASH');
+    this.nextPayReference.set('');
+    this.nextPayConfirmed.set(false);
+    this.clearNextPayProof();
+    this.nextPayIdempotencyKey.set(this.generateIdempotencyKey(agreement.agreementId, 'instpay'));
   }
 
   loadPersistedReceipt(quotationId: number): void {
@@ -340,18 +527,287 @@ export class CustomQuotationsComponent {
     this.clearMessages();
     this.selectedQuotation.set(item);
     this.editingId.set(item.quotationId);
+    this.paymentPlanChoice.set('FULL');
     this.paymentMethod.set('CASH');
     this.selectedPaymentMode.set('ADVANCE');
     this.paymentAmountInput.set(this.round2(item.pricing.agreedPrice / 3));
     this.paymentReference.set('');
     this.paymentConfirmed.set(false);
     this.clearPaymentProof();
-    this.paymentIdempotencyKey.set(this.generateIdempotencyKey(item.quotationId));
+    this.clearGuaranteeFile();
+    this.resetInstallmentFormFromPolicy(item.pricing.agreedPrice);
+    this.paymentIdempotencyKey.set(this.generateIdempotencyKey(item.quotationId, 'full'));
     this.paymentNowLabel.set(new Date().toLocaleString());
     this.showEditor.set(false);
     this.showReceiptScreen.set(false);
     this.showPaymentScreen.set(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  selectPaymentPlan(plan: 'FULL' | 'INSTALLMENTS'): void {
+    this.paymentPlanChoice.set(plan);
+    const q = this.selectedQuotation();
+    if (q) {
+      this.paymentIdempotencyKey.set(this.generateIdempotencyKey(q.quotationId, plan === 'INSTALLMENTS' ? 'inst' : 'full'));
+    }
+  }
+
+  private resetInstallmentFormFromPolicy(agreedPrice: number): void {
+    const policy = this.installmentPolicy();
+    this.instTrustedCustomer.set(false);
+    this.instGuarantorName.set('');
+    this.instGuarantorPhone.set('');
+    this.instGuarantorNic.set('');
+    this.instGuarantorAddress.set('');
+    this.instGuaranteeNotes.set('');
+    this.instCollectionOption.set('KEEP_IN_SHOP');
+    this.instPlanCount.set(3);
+    this.instChargeType.set(policy.defaultChargeType);
+    this.instChargeValue.set(policy.defaultChargeValue);
+    this.instCompletionDiscountPercent.set(policy.defaultCompletionDiscountPercent);
+    this.instDueDates.set(this.buildDefaultDueDates(3));
+    const charge = policy.defaultChargeType === 'FIXED'
+      ? policy.defaultChargeValue
+      : this.round2((agreedPrice * policy.defaultChargeValue) / 100);
+    const total = this.round2(agreedPrice + charge);
+    this.instInitialPayment.set(this.round2((total * Math.max(50, policy.minInitialPaymentPercent)) / 100));
+  }
+
+  setInstallmentPlanCount(count: 3 | 6): void {
+    this.instPlanCount.set(count);
+    this.instDueDates.set(this.buildDefaultDueDates(count));
+  }
+
+  setInstChargeType(type: 'PERCENT' | 'FIXED'): void {
+    this.instChargeType.set(type);
+    if (this.instInitialPayment() < this.instMinInitialAmount()) {
+      this.instInitialPayment.set(this.instMinInitialAmount());
+    }
+  }
+
+  onInstChargeValueChange(val: number): void {
+    this.instChargeValue.set(Math.max(0, this.num(val)));
+    if (this.instInitialPayment() < this.instMinInitialAmount()) {
+      this.instInitialPayment.set(this.instMinInitialAmount());
+    }
+  }
+
+  updateDueDate(index: number, value: string): void {
+    this.instDueDates.update(list => {
+      const next = [...list];
+      next[index] = value;
+      return next;
+    });
+  }
+
+  private buildDefaultDueDates(count: number): string[] {
+    const today = new Date();
+    const result: string[] = [];
+    for (let i = 1; i <= count; i++) {
+      const d = new Date(today.getFullYear(), today.getMonth() + i, today.getDate());
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      result.push(`${yyyy}-${mm}-${dd}`);
+    }
+    return result;
+  }
+
+  onGuaranteeFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      this.showError('Unsupported File', 'Only PNG, JPG, and WEBP guarantee images are allowed.');
+      input.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      this.showError('File Too Large', 'Guarantee document image must be 5 MB or smaller.');
+      input.value = '';
+      return;
+    }
+    this.clearGuaranteeFile();
+    this.instGuaranteeFile.set(file);
+    this.instGuaranteePreview.set(URL.createObjectURL(file));
+  }
+
+  submitInstallmentAgreement(): void {
+    if (this.paymentSubmitting()) return;
+    const item = this.selectedQuotation();
+    if (!item || !item.pricing.agreedPrice) return;
+    if (this.instValidationError()) {
+      this.showError('Installment Agreement Incomplete', this.instValidationError());
+      return;
+    }
+    if (!this.paymentConfirmed()) {
+      this.showError('Confirmation Required', 'Please confirm that the initial installment payment has been received.');
+      return;
+    }
+    if (this.paymentMethod() === 'BANK_TRANSFER' && !this.paymentProofFile()) {
+      this.showError('Bank Receipt Required', 'Please upload the bank transfer receipt image before submitting.');
+      return;
+    }
+
+    this.paymentSubmitting.set(true);
+    this.service
+      .createInstallmentAgreement(item.quotationId, {
+        isTrustedCustomer: this.instTrustedCustomer(),
+        guarantorName: this.instGuarantorName().trim(),
+        guarantorPhone: this.instGuarantorPhone().trim(),
+        guarantorNic: this.instGuarantorNic().trim(),
+        guarantorAddress: this.instGuarantorAddress().trim(),
+        guaranteeNotes: this.instGuaranteeNotes().trim() || null,
+        collectionOption: this.instCollectionOption(),
+        installmentCount: this.instPlanCount(),
+        chargeType: this.instChargeType(),
+        chargeValue: this.num(this.instChargeValue()),
+        completionDiscountPercent: this.instCollectionOption() === 'KEEP_IN_SHOP'
+          ? this.num(this.instCompletionDiscountPercent())
+          : 0,
+        dueDates: this.instDueDates(),
+        initialPaymentAmount: this.round2(this.num(this.instInitialPayment())),
+        paymentMethod: this.paymentMethod(),
+        paymentReceivedConfirmed: this.paymentConfirmed(),
+        referenceNumber: this.paymentReference().trim() || null,
+        idempotencyKey: this.paymentIdempotencyKey(),
+        guaranteeFile: this.instGuaranteeFile(),
+        receiptFile: this.paymentProofFile(),
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.paymentSubmitting.set(false)),
+      )
+      .subscribe({
+        next: conf => {
+          this.activeReceipt.set(conf.receipt);
+          this.activeAgreement.set(conf.agreement);
+          this.clearPaymentProof();
+          this.clearGuaranteeFile();
+          this.showPaymentScreen.set(false);
+          this.showEditor.set(false);
+          this.showReceiptScreen.set(true);
+          this.loadWorkspace();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          void this.feedback.notify({
+            title: conf.wasDuplicate
+              ? 'Installment Agreement Already Recorded'
+              : 'Installment Agreement Approved & Order Confirmed',
+            message: `Agreement ${conf.agreement.agreementNumber} (${conf.agreement.installmentCount} installments) confirmed with initial payment ${this.formatLkr(conf.receipt.amountPaid)}. Receipt: ${conf.receipt.receiptNumber}.`,
+            detail: conf.receipt.linkedJobTicketNo
+              ? `Workshop ticket ${conf.receipt.linkedJobTicketNo} created. Remaining balance: ${this.formatLkr(conf.agreement.remainingBalance)}.`
+              : undefined,
+          }, 'success');
+        },
+        error: err => {
+          this.showError('Could Not Create Installment Agreement', this.extractError(err, 'Unable to create installment agreement.'));
+        },
+      });
+  }
+
+  setNextPayToScheduled(): void {
+    const ag = this.activeAgreement();
+    if (!ag) return;
+    const nextItem = ag.schedule.find(s => s.itemStatus !== 'PAID');
+    const amt = nextItem ? Math.min(nextItem.remainingAmount, ag.finalAmountDueAfterDiscount) : ag.finalAmountDueAfterDiscount;
+    this.nextPayAmount.set(this.round2(amt));
+  }
+
+  setNextPayToFinalSettlement(): void {
+    const ag = this.activeAgreement();
+    if (!ag) return;
+    this.nextPayAmount.set(this.round2(ag.finalAmountDueAfterDiscount));
+  }
+
+  onNextPayProofSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      this.showError('Unsupported Receipt Image', 'Only PNG, JPG, and WEBP receipt images are allowed.');
+      input.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      this.showError('File Too Large', 'Payment receipt image must be 5 MB or smaller.');
+      input.value = '';
+      return;
+    }
+    this.clearNextPayProof();
+    this.nextPayProofFile.set(file);
+    this.nextPayProofPreview.set(URL.createObjectURL(file));
+  }
+
+  submitNextInstallmentPayment(): void {
+    if (this.nextPaySubmitting()) return;
+    const ag = this.activeAgreement();
+    if (!ag || ag.agreementStatus !== 'ACTIVE') return;
+    const amt = this.round2(this.num(this.nextPayAmount()));
+    if (amt <= 0 || amt > ag.finalAmountDueAfterDiscount) {
+      this.showError('Invalid Amount', `Enter an amount between Rs. 0.01 and ${this.formatLkr(ag.finalAmountDueAfterDiscount)}.`);
+      return;
+    }
+    if (!this.nextPayConfirmed()) {
+      this.showError('Confirmation Required', 'Please confirm that Wimalasiri Furniture has received this installment payment.');
+      return;
+    }
+    if (this.nextPayMethod() === 'BANK_TRANSFER' && !this.nextPayProofFile()) {
+      this.showError('Bank Receipt Required', 'Please upload the bank transfer receipt image before recording.');
+      return;
+    }
+
+    this.nextPaySubmitting.set(true);
+    this.service
+      .recordInstallmentPayment(ag.agreementId, {
+        amountPaid: amt,
+        paymentMethod: this.nextPayMethod(),
+        paymentReceivedConfirmed: this.nextPayConfirmed(),
+        referenceNumber: this.nextPayReference().trim() || null,
+        idempotencyKey: this.nextPayIdempotencyKey(),
+        receiptFile: this.nextPayProofFile(),
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.nextPaySubmitting.set(false)),
+      )
+      .subscribe({
+        next: conf => {
+          this.activeAgreement.set(conf.agreement);
+          this.activeReceipt.set(conf.receipt);
+          this.prepareNextInstallmentForm(conf.agreement);
+          this.loadWorkspace();
+          const discNote = conf.completionDiscountApplied > 0
+            ? ` Completion discount of ${this.formatLkr(conf.completionDiscountApplied)} applied!`
+            : '';
+          void this.feedback.notify({
+            title: conf.agreement.agreementStatus === 'COMPLETED'
+              ? 'Final Installment Settled!'
+              : 'Installment Payment Recorded',
+            message: `Receipt ${conf.receipt.receiptNumber} issued for ${this.formatLkr(conf.receipt.amountPaid)}.${discNote} Remaining balance: ${this.formatLkr(conf.agreement.remainingBalance)}.`,
+          }, 'success');
+        },
+        error: err => {
+          this.showError('Installment Payment Failed', this.extractError(err, 'Unable to record installment payment.'));
+        },
+      });
+  }
+
+  collectionOptionLabel(option: string): string {
+    return option === 'EARLY_COLLECTION'
+      ? 'Option B — Early Collection / Delivery (No Completion Discount)'
+      : 'Option A — Keep in Shop Until Fully Paid (Completion Discount Eligible)';
+  }
+
+  paymentTypeLabel(type: string): string {
+    switch (type) {
+      case 'FULL_PAYMENT': return 'Full Payment';
+      case 'ADVANCE_DEPOSIT': return 'Initial Payment';
+      case 'INSTALLMENT': return 'Installment';
+      case 'FINAL_SETTLEMENT': return 'Final Settlement';
+      default: return type;
+    }
   }
 
   setPaymentToAdvance(): void {
@@ -549,11 +1005,25 @@ export class CustomQuotationsComponent {
     this.paymentProofPreview.set(null);
   }
 
-  private generateIdempotencyKey(quotationId: number): string {
+  private clearGuaranteeFile(): void {
+    const preview = this.instGuaranteePreview();
+    if (preview) URL.revokeObjectURL(preview);
+    this.instGuaranteeFile.set(null);
+    this.instGuaranteePreview.set(null);
+  }
+
+  private clearNextPayProof(): void {
+    const preview = this.nextPayProofPreview();
+    if (preview) URL.revokeObjectURL(preview);
+    this.nextPayProofFile.set(null);
+    this.nextPayProofPreview.set(null);
+  }
+
+  private generateIdempotencyKey(entityId: number, prefix = 'full'): string {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-      return `wf-full-${quotationId}-${crypto.randomUUID()}`;
+      return `wf-${prefix}-${entityId}-${crypto.randomUUID()}`;
     }
-    return `wf-full-${quotationId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    return `wf-${prefix}-${entityId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   }
 
   openQuotationForEdit(item: CustomQuotation, event: Event): void {

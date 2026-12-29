@@ -66,7 +66,10 @@
           <h3>Profit &amp; Discount Policy</h3>
         </div>
         @if (isOwner()) {
-          <button type="button" class="mini-edit-btn primary" (click)="showDiscountModal.set(true)">Edit</button>
+          <div class="policy-head-btns">
+            <button type="button" class="mini-edit-btn" (click)="showInstallmentPolicyModal.set(true)">Installments</button>
+            <button type="button" class="mini-edit-btn primary" (click)="showDiscountModal.set(true)">Edit</button>
+          </div>
         }
       </div>
 
@@ -306,6 +309,197 @@
                 }
               }
             </div>
+
+            <!-- Installment Agreement, Schedule, Payment History & Next Installment Collection -->
+            @if (activeAgreement(); as ag) {
+              <div class="receipt-summary-box installment-details-box">
+                <div class="panel-heading compact-head">
+                  <div>
+                    <p class="eyebrow">INSTALLMENT AGREEMENT · {{ ag.agreementNumber }}</p>
+                    <h3>{{ ag.installmentCount }}-Installment Plan ({{ ag.agreementStatus }})</h3>
+                  </div>
+                  <div class="inst-badges">
+                    <span class="badge" [attr.data-status]="ag.agreementStatus === 'COMPLETED' ? 'CONVERTED' : 'PRICE_AGREED'">
+                      Payment: {{ ag.paymentStatus }}
+                    </span>
+                    <span class="badge" [attr.data-status]="ag.deliveryEligible ? 'CONVERTED' : 'DRAFT'">
+                      Delivery: {{ ag.deliveryEligible ? 'Eligible' : 'Hold Until Fully Paid' }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="receipt-grid-info">
+                  <div><small>Collection Option</small><strong>{{ collectionOptionLabel(ag.collectionOption) }}</strong></div>
+                  <div><small>Approved By (Owner)</small><strong>{{ ag.approvedByName }} · {{ ag.approvedAt | date:'mediumDate' }}</strong></div>
+                  <div><small>Guarantor</small><strong>{{ ag.guarantorName }} ({{ ag.guarantorPhone }})</strong></div>
+                  <div><small>Guarantor NIC / Address</small><strong>{{ ag.guarantorNic }} · {{ ag.guarantorAddress }}</strong></div>
+                  <div><small>Original Agreed Price</small><strong>{{ formatLkr(ag.originalAgreedPrice) }}</strong></div>
+                  <div>
+                    <small>Additional Installment Charge</small>
+                    <strong>
+                      {{ formatLkr(ag.additionalChargeAmount) }}
+                      ({{ ag.chargeType === 'FIXED' ? 'Fixed' : ag.chargeValue + '%' }})
+                    </strong>
+                  </div>
+                  <div><small>Final Installment Total</small><strong>{{ formatLkr(ag.finalInstallmentTotal) }}</strong></div>
+                  <div><small>Total Paid So Far</small><strong class="pay-highlight">{{ formatLkr(ag.totalPaid) }}</strong></div>
+                  <div><small>Outstanding Balance</small><strong [class.paid-zero]="ag.remainingBalance <= 0">{{ formatLkr(ag.remainingBalance) }}</strong></div>
+                  <div><small>Workshop Production Stage</small><strong>{{ ag.linkedJobTicketNo || 'Created' }} · {{ stageLabel(ag.linkedJobStage) }}</strong></div>
+                </div>
+
+                @if (ag.hasGuaranteeDocument && ag.guaranteeDocumentUrl) {
+                  <div class="receipt-inline-actions">
+                    <a class="link-btn" [href]="ag.guaranteeDocumentUrl" target="_blank" rel="noopener noreferrer">
+                      View Guarantee Document ({{ ag.guaranteeFileName }}) ↗
+                    </a>
+                  </div>
+                }
+
+                @if (ag.collectionOption === 'KEEP_IN_SHOP' && ag.nextCompletionDiscountAvailable > 0 && ag.agreementStatus === 'ACTIVE') {
+                  <div class="banner banner-info" style="margin: 0 18px 14px;">
+                    <strong>Option A Completion Discount Available ({{ ag.completionDiscountPercent }}%):</strong>
+                    Paying off the remaining balance now applies a completion discount of
+                    <strong>-{{ formatLkr(ag.nextCompletionDiscountAvailable) }}</strong>, reducing the final amount due to
+                    <strong>{{ formatLkr(ag.finalAmountDueAfterDiscount) }}</strong>.
+                  </div>
+                }
+
+                <div class="inst-section-pad">
+                  <h4>Installment Schedule (Custom Due Dates)</h4>
+                  <div class="inst-table-wrap">
+                    <table class="inst-table">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>Due Date</th>
+                          <th>Scheduled</th>
+                          <th>Paid</th>
+                          <th>Discount</th>
+                          <th>Remaining</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (row of ag.schedule; track row.scheduleItemId) {
+                          <tr>
+                            <td>Installment {{ row.installmentNumber }}</td>
+                            <td>{{ row.dueDate | date:'mediumDate' }}</td>
+                            <td>{{ formatLkr(row.scheduledAmount) }}</td>
+                            <td>{{ formatLkr(row.paidAmount) }}</td>
+                            <td>{{ row.discountAppliedAmount > 0 ? ('-' + formatLkr(row.discountAppliedAmount)) : '—' }}</td>
+                            <td><strong>{{ formatLkr(row.remainingAmount) }}</strong></td>
+                            <td>
+                              <span class="badge" [attr.data-status]="row.itemStatus === 'PAID' ? 'CONVERTED' : row.itemStatus === 'PARTIAL' ? 'PRICE_AGREED' : 'DRAFT'">
+                                {{ row.itemStatus }}
+                              </span>
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                @if (ag.agreementStatus === 'ACTIVE' && permissions.has('quotations.create')) {
+                  <div class="inst-section-pad inst-collect-panel">
+                    <h4>Record Next Installment Payment</h4>
+                    <div class="card-actions" style="margin-bottom: 10px;">
+                      <button type="button" class="card-btn" (click)="setNextPayToScheduled()">Set Next Scheduled Installment</button>
+                      <button type="button" class="card-btn primary" (click)="setNextPayToFinalSettlement()">
+                        Set Final Settlement ({{ formatLkr(ag.finalAmountDueAfterDiscount) }})
+                      </button>
+                    </div>
+                    <div class="grid-3">
+                      <label class="field">
+                        <span>Amount Paying Now (LKR) *</span>
+                        <input
+                          type="number"
+                          min="1"
+                          [max]="ag.finalAmountDueAfterDiscount"
+                          step="500"
+                          [ngModel]="nextPayAmount()"
+                          (ngModelChange)="nextPayAmount.set(+$event)"
+                        />
+                      </label>
+                      <label class="field">
+                        <span>Payment Method *</span>
+                        <select [ngModel]="nextPayMethod()" (ngModelChange)="nextPayMethod.set($event)">
+                          <option value="CASH">Cash (No receipt upload)</option>
+                          <option value="CARD">Card (Optional terminal slip)</option>
+                          <option value="BANK_TRANSFER">Bank Transfer (Receipt required)</option>
+                        </select>
+                      </label>
+                      <label class="field">
+                        <span>Reference Number (Optional)</span>
+                        <input type="text" maxlength="50" [ngModel]="nextPayReference()" (ngModelChange)="nextPayReference.set($event)" placeholder="Slip or terminal ref" />
+                      </label>
+                    </div>
+                    @if (nextPayMethod() !== 'CASH') {
+                      <label class="field" style="margin-top: 8px;">
+                        <span>{{ nextPayMethod() === 'BANK_TRANSFER' ? 'Bank Receipt Image * (Required)' : 'Card Terminal Slip Image (Optional)' }}</span>
+                        <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onNextPayProofSelected($event)" />
+                      </label>
+                    }
+                    <label class="confirm-check" style="margin-top: 10px;">
+                      <input type="checkbox" [ngModel]="nextPayConfirmed()" (ngModelChange)="nextPayConfirmed.set($event)" />
+                      <span>
+                        I confirm Wimalasiri Furniture has received <strong>{{ formatLkr(nextPayAmount()) }}</strong> via <strong>{{ paymentMethodLabel(nextPayMethod()) }}</strong>.
+                      </span>
+                    </label>
+                    <div class="form-actions" style="margin-top: 10px;">
+                      <button
+                        type="button"
+                        class="primary"
+                        (click)="submitNextInstallmentPayment()"
+                        [disabled]="nextPaySubmitting() || !nextPayConfirmed() || nextPayAmount() <= 0 || nextPayAmount() > ag.finalAmountDueAfterDiscount || (nextPayMethod() === 'BANK_TRANSFER' && !nextPayProofFile())"
+                      >
+                        {{ nextPaySubmitting() ? 'Recording Installment…' : 'Record Installment & Issue Receipt' }}
+                      </button>
+                    </div>
+                  </div>
+                }
+
+                <div class="inst-section-pad">
+                  <h4>Payment History &amp; Receipts ({{ ag.payments.length }})</h4>
+                  <div class="inst-table-wrap">
+                    <table class="inst-table">
+                      <thead>
+                        <tr>
+                          <th>Receipt #</th>
+                          <th>Type</th>
+                          <th>Amount</th>
+                          <th>Method</th>
+                          <th>Date</th>
+                          <th>Recorded By</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (p of ag.payments; track p.depositId) {
+                          <tr>
+                            <td><strong>{{ p.receiptNumber }}</strong></td>
+                            <td>{{ paymentTypeLabel(p.paymentType) }}</td>
+                            <td><strong>{{ formatLkr(p.amountPaid) }}</strong></td>
+                            <td>{{ paymentMethodLabel(p.paymentMethod) }}</td>
+                            <td>{{ p.paymentDate | date:'short' }}</td>
+                            <td>{{ p.recordedByName }}</td>
+                            <td class="card-actions">
+                              <button type="button" class="card-btn" (click)="openReceiptScreen(p)">Receipt</button>
+                              @if (p.hasProofImage && p.proofUrl) {
+                                <a class="card-btn" [href]="p.proofUrl" target="_blank" rel="noopener noreferrer">Proof ↗</a>
+                              }
+                              @if (p.whatsappShareUrl) {
+                                <button type="button" class="card-btn" (click)="sendWhatsAppReceipt(p)" [disabled]="whatsappBusy()">WhatsApp</button>
+                              }
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            }
           }
 
           <!-- Section 1: Customer Details -->
@@ -416,7 +610,7 @@
           <!-- Section 3: Cost & Pricing Inputs -->
           <fieldset [disabled]="isReadOnly() || saving()">
             <legend>3. Estimated Costs (Per Unit) &amp; Pricing Rules</legend>
-            <p class="hint">Enter estimated costs per single unit — the system automatically multiplies by Quantity ({{ effectiveQuantity() }}). Profit is markup on total cost; optional tax (%) is applied first, then discount (%) on the taxed price.</p>
+            <p class="hint">Enter estimated costs per single unit — the system automatically multiplies by Quantity ({{ effectiveQuantity() }}). Profit is markup on total cost; discount (%) is applied first, then optional tax (%) is added on the discounted price.</p>
             <div class="grid-2">
               <label class="field">
                 <span>Raw Furniture Cost (Moratuwa, LKR)</span>
@@ -537,9 +731,9 @@
           <div class="sum-row"><span>Quantity</span><strong>× {{ effectiveQuantity() }}</strong></div>
           <div class="sum-row divider"><span>Total Estimated Cost</span><strong>{{ formatLkr(totalEstimatedCost()) }}</strong></div>
           <div class="sum-row"><span>After Profit Markup (+{{ profitPercent() }}%)</span><strong>{{ formatLkr(priceAfterProfit()) }}</strong></div>
-          <div class="sum-row"><span>Tax (+{{ taxPercent() }}%)</span><strong>{{ formatLkr(taxAmount()) }}</strong></div>
-          <div class="sum-row"><span>Price After Tax</span><strong>{{ formatLkr(priceAfterTax()) }}</strong></div>
           <div class="sum-row discount"><span>Discount (-{{ discountPercent() }}%)</span><strong>-{{ formatLkr(discountAmount()) }}</strong></div>
+          <div class="sum-row"><span>Price After Discount</span><strong>{{ formatLkr(priceAfterDiscount()) }}</strong></div>
+          <div class="sum-row"><span>Tax (+{{ taxPercent() }}%)</span><strong>{{ formatLkr(taxAmount()) }}</strong></div>
           <div class="sum-total">
             <span>Suggested Selling Price</span>
             <strong>{{ formatLkr(suggestedSellingPrice()) }}</strong>
@@ -577,13 +771,36 @@
     <div class="panel payment-panel">
       <div class="panel-heading">
         <div>
-          <p class="eyebrow">CUSTOM ORDER PAYMENT · MANDATORY ⅓ ADVANCE OR FULL PAYMENT</p>
-          <h2>Record Custom Order Payment</h2>
+          <p class="eyebrow">CUSTOM ORDER PAYMENT · {{ payOrder.quotationNumber }}</p>
+          <h2>{{ paymentPlanChoice() === 'INSTALLMENTS' ? 'Custom Order Installment Agreement' : 'Record Custom Order Payment' }}</h2>
         </div>
         <button type="button" (click)="closePaymentAndReceipt()" [disabled]="paymentSubmitting()">← Back to Custom Orders</button>
       </div>
 
       <div class="payment-body">
+        <!-- Payment Plan Selector: Pay in Full vs Pay by Installments -->
+        <div class="plan-choice-bar">
+          <button
+            type="button"
+            class="method-btn"
+            [class.active]="paymentPlanChoice() === 'FULL'"
+            (click)="selectPaymentPlan('FULL')"
+          >
+            <strong>Pay in Full / Standard ⅓ Advance</strong>
+            <small>Existing full payment or ≥ ⅓ advance flow</small>
+          </button>
+          <button
+            type="button"
+            class="method-btn"
+            [class.active]="paymentPlanChoice() === 'INSTALLMENTS'"
+            (click)="selectPaymentPlan('INSTALLMENTS')"
+          >
+            <strong>Pay by Installments (3 or 6 Plans)</strong>
+            <small>Trusted customers with Owner approval &amp; ≥ {{ instMinInitialPercent() }}% initial payment</small>
+          </button>
+        </div>
+
+        @if (paymentPlanChoice() === 'FULL') {
         <div class="payment-review-grid">
           <div><small>Order / Quotation Ref</small><strong>{{ payOrder.quotationNumber }}</strong></div>
           <div><small>Item</small><strong>{{ payOrder.itemName ? (payOrder.furnitureCategory + ' — ' + payOrder.itemName) : payOrder.furnitureCategory }} ({{ payOrder.timberType }})</strong></div>
@@ -647,8 +864,8 @@
                 </small>
               }
             </label>
-            <button type="button" class="disabled-plan-btn" disabled title="Subsequent installment payments will be added in the next feature.">
-              Later Installments · Coming soon
+            <button type="button" class="card-btn" (click)="selectPaymentPlan('INSTALLMENTS')">
+              Switch to Pay by Installments →
             </button>
           </div>
         </div>
@@ -726,6 +943,215 @@
             {{ paymentSubmitting() ? 'Recording Payment & Confirming Order…' : 'Confirm Payment & Send to Production' }}
           </button>
         </div>
+        } @else {
+          <!-- PAY BY INSTALLMENTS FLOW (CUSTOM ORDERS ONLY) -->
+          @if (!isOwner()) {
+            <div class="banner banner-info">
+              <strong>Owner Approval Required:</strong> Installment agreements are available only to Owner-approved trusted customers with a guarantor. Please ask the Owner to approve this installment agreement.
+            </div>
+          }
+
+          <div class="payment-review-grid">
+            <div><small>Order / Quotation Ref</small><strong>{{ payOrder.quotationNumber }}</strong></div>
+            <div><small>Customer Name</small><strong>{{ payOrder.customerName }}</strong></div>
+            <div><small>Original Agreed Price</small><strong>{{ formatLkr(paymentAgreedTotal()) }}</strong></div>
+            <div><small>Additional Installment Charge</small><strong class="pay-highlight">+{{ formatLkr(instAdditionalChargeAmount()) }}</strong></div>
+            <div><small>Final Installment Total</small><strong>{{ formatLkr(instFinalTotal()) }}</strong></div>
+            <div><small>Min. Initial Payment ({{ instMinInitialPercent() }}%)</small><strong class="pay-highlight">{{ formatLkr(instMinInitialAmount()) }}</strong></div>
+            <div><small>Approving Owner</small><strong>{{ auth.user()?.fullName }}</strong></div>
+            <div><small>Approval Date</small><strong>{{ paymentNowLabel() }}</strong></div>
+          </div>
+
+          <fieldset [disabled]="!isOwner() || paymentSubmitting()">
+            <legend>1. Trusted Customer &amp; Guarantor Approval</legend>
+            <label class="confirm-check" style="margin-bottom: 12px;">
+              <input type="checkbox" [ngModel]="instTrustedCustomer()" (ngModelChange)="instTrustedCustomer.set($event)" />
+              <span>I approve <strong>{{ payOrder.customerName }}</strong> as a trusted customer eligible for a custom-order installment agreement.</span>
+            </label>
+            <div class="grid-2">
+              <label class="field">
+                <span>Guarantor Full Name *</span>
+                <input type="text" maxlength="120" [ngModel]="instGuarantorName()" (ngModelChange)="instGuarantorName.set($event)" placeholder="Full name of guarantor" />
+              </label>
+              <label class="field">
+                <span>Guarantor Phone Number *</span>
+                <input type="tel" maxlength="30" [ngModel]="instGuarantorPhone()" (ngModelChange)="instGuarantorPhone.set($event)" placeholder="e.g., 0771234567" />
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                <span>Guarantor NIC / ID Number *</span>
+                <input type="text" maxlength="40" [ngModel]="instGuarantorNic()" (ngModelChange)="instGuarantorNic.set($event)" placeholder="National ID or Passport number" />
+              </label>
+              <label class="field">
+                <span>Guarantor Address *</span>
+                <input type="text" [ngModel]="instGuarantorAddress()" (ngModelChange)="instGuarantorAddress.set($event)" placeholder="Full residential address" />
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                <span>Guarantee Notes (Optional)</span>
+                <input type="text" [ngModel]="instGuaranteeNotes()" (ngModelChange)="instGuaranteeNotes.set($event)" placeholder="Relationship or verification notes" />
+              </label>
+              <label class="field">
+                <span>Guarantee Document Image (Optional · PNG, JPG, WEBP · max 5 MB)</span>
+                <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onGuaranteeFileSelected($event)" />
+              </label>
+            </div>
+            @if (instGuaranteePreview()) {
+              <div class="sketch-preview">
+                <img [src]="instGuaranteePreview()" alt="Guarantee document preview" />
+                <small>{{ instGuaranteeFile()?.name }}</small>
+              </div>
+            }
+          </fieldset>
+
+          <fieldset [disabled]="!isOwner() || paymentSubmitting()">
+            <legend>2. Collection Option, Plan &amp; Additional Charge</legend>
+            <p class="field-heading">Collection Option *</p>
+            <div class="plan-choice-bar">
+              <button
+                type="button"
+                class="method-btn"
+                [class.active]="instCollectionOption() === 'KEEP_IN_SHOP'"
+                (click)="instCollectionOption.set('KEEP_IN_SHOP')"
+              >
+                <strong>Option A — Keep in Shop Until Fully Paid</strong>
+                <small>Eligible for {{ instCompletionDiscountPercent() }}% completion discount (-{{ formatLkr(instEligibleCompletionDiscount()) }}) on final settlement</small>
+              </button>
+              <button
+                type="button"
+                class="method-btn"
+                [class.active]="instCollectionOption() === 'EARLY_COLLECTION'"
+                (click)="instCollectionOption.set('EARLY_COLLECTION')"
+              >
+                <strong>Option B — Collect / Deliver Early</strong>
+                <small>Delivery eligible once ≥ {{ instMinInitialPercent() }}% initial payment is paid. No completion discount.</small>
+              </button>
+            </div>
+
+            <div class="grid-3" style="margin-top: 12px;">
+              <label class="field">
+                <span>Installment Plan (After Initial Payment) *</span>
+                <select [ngModel]="instPlanCount()" (ngModelChange)="setInstallmentPlanCount(+$event === 6 ? 6 : 3)">
+                  <option [ngValue]="3">3 Installments (after ≥ {{ instMinInitialPercent() }}% initial)</option>
+                  <option [ngValue]="6">6 Installments (after ≥ {{ instMinInitialPercent() }}% initial)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Additional Charge Type *</span>
+                <select [ngModel]="instChargeType()" (ngModelChange)="setInstChargeType($event)">
+                  <option value="PERCENT">Percentage (%)</option>
+                  <option value="FIXED">Fixed Amount (LKR)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Additional Charge {{ instChargeType() === 'FIXED' ? '(LKR)' : '(%)' }} *</span>
+                <input type="number" min="0" step="0.5" [ngModel]="instChargeValue()" (ngModelChange)="onInstChargeValueChange(+$event)" />
+              </label>
+            </div>
+
+            <div class="grid-2" style="margin-top: 10px;">
+              <label class="field">
+                <span>Initial Payment Now (LKR) * · Min {{ instMinInitialPercent() }}%: {{ formatLkr(instMinInitialAmount()) }}</span>
+                <input type="number" [min]="instMinInitialAmount()" [max]="instFinalTotal()" step="500" [ngModel]="instInitialPayment()" (ngModelChange)="instInitialPayment.set(+$event)" />
+                <small class="discount-help">
+                  Remaining balance split across {{ instPlanCount() }} installments: <b>{{ formatLkr(instRemainingAfterInitial()) }}</b>
+                </small>
+              </label>
+              @if (instCollectionOption() === 'KEEP_IN_SHOP') {
+                <label class="field">
+                  <span>Option A Completion Discount (%)</span>
+                  <input type="number" min="0" max="50" step="0.5" [ngModel]="instCompletionDiscountPercent()" (ngModelChange)="instCompletionDiscountPercent.set(+$event)" />
+                  <small class="discount-help">
+                    Completion discount preview: <b>-{{ formatLkr(instEligibleCompletionDiscount()) }}</b> applied on final payment.
+                  </small>
+                </label>
+              }
+            </div>
+          </fieldset>
+
+          <fieldset [disabled]="!isOwner() || paymentSubmitting()">
+            <legend>3. Custom Installment Due Dates ({{ instPlanCount() }} Installments)</legend>
+            <p class="hint">Enter or adjust each installment's custom due date in ascending order.</p>
+            <div class="due-dates-grid">
+              @for (row of instSchedulePreview(); track row.num) {
+                <label class="field due-date-card">
+                  <span>Installment {{ row.num }} · <strong>{{ formatLkr(row.amount) }}</strong></span>
+                  <input
+                    type="date"
+                    [ngModel]="instDueDates()[row.num - 1]"
+                    (ngModelChange)="updateDueDate(row.num - 1, $event)"
+                  />
+                </label>
+              }
+            </div>
+          </fieldset>
+
+          <div class="method-section">
+            <p class="field-heading">4. Initial Payment Method *</p>
+            <div class="method-cards">
+              <button type="button" class="method-btn" [class.active]="paymentMethod() === 'CASH'" (click)="paymentMethod.set('CASH')">
+                <strong>Cash</strong>
+                <small>No receipt upload required</small>
+              </button>
+              <button type="button" class="method-btn" [class.active]="paymentMethod() === 'CARD'" (click)="paymentMethod.set('CARD')">
+                <strong>Card</strong>
+                <small>Optional terminal slip image</small>
+              </button>
+              <button type="button" class="method-btn" [class.active]="paymentMethod() === 'BANK_TRANSFER'" (click)="paymentMethod.set('BANK_TRANSFER')">
+                <strong>Bank Transfer</strong>
+                <small>Bank receipt image required</small>
+              </button>
+            </div>
+          </div>
+
+          <label class="field">
+            <span>Payment Reference Number (Optional)</span>
+            <input type="text" maxlength="50" [ngModel]="paymentReference()" (ngModelChange)="paymentReference.set($event)" placeholder="e.g., Bank slip reference or terminal approval code" />
+          </label>
+
+          @if (paymentMethod() !== 'CASH') {
+            <div class="upload-box">
+              <label class="field">
+                <span>{{ paymentMethod() === 'BANK_TRANSFER' ? 'Upload Bank Payment Receipt Image * (Required)' : 'Upload Card Terminal Receipt Image (Optional)' }}</span>
+                <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onPaymentProofSelected($event)" />
+              </label>
+              @if (paymentProofPreview()) {
+                <div class="sketch-preview">
+                  <img [src]="paymentProofPreview()" alt="Payment receipt preview" />
+                  <small>{{ paymentProofFile()?.name }}</small>
+                </div>
+              }
+            </div>
+          }
+
+          @if (instValidationError()) {
+            <div class="field-error">{{ instValidationError() }}</div>
+          }
+
+          <label class="confirm-check">
+            <input type="checkbox" [ngModel]="paymentConfirmed()" (ngModelChange)="paymentConfirmed.set($event)" />
+            <span>
+              I confirm that Wimalasiri Furniture has received the initial payment of
+              <strong>{{ formatLkr(instInitialPayment()) }}</strong> via
+              <strong>{{ paymentMethodLabel(paymentMethod()) }}</strong>
+              under this {{ instPlanCount() }}-installment agreement (Final Total: <strong>{{ formatLkr(instFinalTotal()) }}</strong>).
+            </span>
+          </label>
+
+          <div class="form-actions">
+            <button type="button" (click)="closePaymentAndReceipt()" [disabled]="paymentSubmitting()">Cancel</button>
+            <button
+              type="button"
+              class="primary"
+              (click)="submitInstallmentAgreement()"
+              [disabled]="paymentSubmitting() || !isOwner() || !paymentConfirmed() || !!instValidationError() || (paymentMethod() === 'BANK_TRANSFER' && !paymentProofFile())"
+            >
+              {{ paymentSubmitting() ? 'Approving Agreement & Confirming Order…' : 'Approve Installment Agreement & Send to Workshop' }}
+            </button>
+          </div>
+        }
       </div>
     </div>
     }
@@ -827,6 +1253,37 @@
         <div class="form-actions">
           <button type="button" (click)="showDiscountModal.set(false)">Cancel</button>
           <button type="button" class="primary" (click)="saveDiscountPolicy()" [disabled]="saving()">Save Policy</button>
+        </div>
+      </div>
+    </div>
+  }
+  @if (showInstallmentPolicyModal() && isOwner()) {
+    <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Owner Installment Policy">
+      <div class="modal-card">
+        <h3>Owner Installment Policy</h3>
+        <p>Configure default additional installment charge, Option A completion discount, and minimum initial payment (at least 50%).</p>
+        <label class="field">
+          <span>Default Additional Charge Type</span>
+          <select [ngModel]="instPolicyChargeType()" (ngModelChange)="instPolicyChargeType.set($event)">
+            <option value="PERCENT">Percentage (%)</option>
+            <option value="FIXED">Fixed Amount (LKR)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Default Additional Charge {{ instPolicyChargeType() === 'FIXED' ? '(LKR)' : '(%)' }}</span>
+          <input type="number" min="0" step="0.5" [ngModel]="instPolicyChargeValue()" (ngModelChange)="instPolicyChargeValue.set(+$event)" />
+        </label>
+        <label class="field">
+          <span>Option A Completion Discount (%) · 0 to 50</span>
+          <input type="number" min="0" max="50" step="0.5" [ngModel]="instPolicyCompletionDiscount()" (ngModelChange)="instPolicyCompletionDiscount.set(+$event)" />
+        </label>
+        <label class="field">
+          <span>Minimum Initial Payment (%) · 50 to 100</span>
+          <input type="number" min="50" max="100" step="1" [ngModel]="instPolicyMinInitial()" (ngModelChange)="instPolicyMinInitial.set(+$event)" />
+        </label>
+        <div class="form-actions">
+          <button type="button" (click)="showInstallmentPolicyModal.set(false)">Cancel</button>
+          <button type="button" class="primary" (click)="saveInstallmentPolicy()" [disabled]="saving()">Save Installment Policy</button>
         </div>
       </div>
     </div>

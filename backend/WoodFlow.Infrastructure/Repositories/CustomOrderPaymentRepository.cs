@@ -36,7 +36,8 @@ public sealed class CustomOrderPaymentRepository(Database database) : ICustomOrd
             pj.job_ticket_no,
             pj.current_stage,
             d.whatsapp_status,
-            d.whatsapp_share_url
+            d.whatsapp_share_url,
+            co.payment_plan
         FROM public.order_deposits d
         JOIN public.custom_orders co ON co.order_id = d.order_id
         JOIN public.customers c ON c.customer_id = co.customer_id
@@ -218,6 +219,7 @@ public sealed class CustomOrderPaymentRepository(Database database) : ICustomOrd
             WhatsappStatus: r.GetString(25),
             WhatsappShareUrl: r.IsDBNull(26) ? null : r.GetString(26),
             WhatsappNotice: null,
-            WasDuplicate: false);
+            WasDuplicate: false,
+            PaymentPlan: r.IsDBNull(27) ? null : r.GetString(27));
     }
 }

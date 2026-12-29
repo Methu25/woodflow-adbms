@@ -163,4 +163,17 @@ legend { padding: 0 8px; font-size: 12px; font-weight: 700; color: #075b91; }
 
 :focus-visible { outline: 3px solid #08a9c9; outline-offset: 2px; }
 @media (max-width: 1080px) { .overview-layout { grid-template-columns: 1fr; } .editor-layout { grid-template-columns: 1fr; } .summary-card { position: static; } }
-@media (max-width: 640px) { .grid-2, .grid-3, .kpi-grid, .policy-stats { grid-template-columns: 1fr; } }
+.policy-head-btns { display: flex; gap: 6px; }
+.plan-choice-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.due-dates-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.due-date-card { background: #f8fafc; border: 1px solid #d9e4ee; border-radius: 10px; padding: 10px; }
+.installment-details-box { margin-top: 14px; }
+.inst-badges { display: flex; flex-wrap: wrap; gap: 8px; }
+.inst-section-pad { padding: 12px 18px 16px; border-top: 1px solid #e2e8f0; }
+.inst-section-pad h4 { margin: 0 0 10px; font-size: 0.95rem; color: #163a5f; }
+.inst-collect-panel { background: #f8fbfe; }
+.inst-table-wrap { overflow-x: auto; }
+.inst-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.inst-table th, .inst-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
+.inst-table th { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; color: #52667a; background: #f1f5f9; }
+@media (max-width: 640px) { .grid-2, .grid-3, .kpi-grid, .policy-stats, .plan-choice-bar, .due-dates-grid { grid-template-columns: 1fr; } }

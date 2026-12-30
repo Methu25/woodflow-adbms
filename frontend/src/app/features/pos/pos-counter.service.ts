@@ -190,6 +190,14 @@ export class PosCounterService {
       .pipe(timeout(12000));
   }
 
+  searchCustomers(search = ''): Observable<PosCustomer[]> {
+    const params: Record<string, string> = {};
+    if (search.trim()) params['search'] = search.trim();
+    return this.http
+      .get<PosCustomer[]>(`${this.baseUrl}/customers`, { params })
+      .pipe(timeout(12000));
+  }
+
   createCustomer(request: CreatePosCustomerRequest): Observable<PosCustomer> {
     return this.auth.refreshCsrf().pipe(
       switchMap(() => this.http.post<PosCustomer>(`${this.baseUrl}/customers`, request)),
@@ -238,6 +246,13 @@ export class PosCounterService {
   closeTillDay(request: CloseTillDayRequest): Observable<PosTillSummary> {
     return this.auth.refreshCsrf().pipe(
       switchMap(() => this.http.post<PosTillSummary>(`${this.baseUrl}/till/close`, request)),
+      timeout(12000),
+    );
+  }
+
+  reopenTillDay(): Observable<PosTillSummary> {
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() => this.http.post<PosTillSummary>(`${this.baseUrl}/till/reopen`, {})),
       timeout(12000),
     );
   }

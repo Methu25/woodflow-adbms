@@ -40,11 +40,18 @@ export class PosCounterComponent {
   readonly permissions = inject(PermissionsService);
 
   readonly now = new Date();
-  readonly categories = ['All Items', 'Living Room', 'Bedroom', 'Dining Room'];
+  readonly categories = signal<string[]>([
+    'All Items',
+    'Living Room',
+    'Bedroom',
+    'Dining Room',
+    'Office',
+  ]);
   readonly selectedCategory = signal<string>('All Items');
   readonly searchQuery = signal<string>('');
 
   readonly products = signal<PosProduct[]>([]);
+  readonly allCatalogProducts = signal<PosProduct[]>([]);
   readonly customers = signal<PosCustomer[]>([]);
   readonly activeOrders = signal<PosActiveOrder[]>([]);
   readonly tillNumber = signal<string>('Till #01');
@@ -65,6 +72,11 @@ export class PosCounterComponent {
   readonly paymentReference = signal<string>('');
   readonly cashReceivedInput = signal<number>(0);
 
+  readonly showCustomerPickerDialog = signal<boolean>(false);
+  readonly customerSearchTerm = signal<string>('');
+  readonly pickerCustomers = signal<PosCustomer[]>([]);
+  readonly searchingCustomers = signal<boolean>(false);
+
   readonly showAddCustomerDrawer = signal<boolean>(false);
   readonly newCustomerName = signal<string>('');
   readonly newCustomerPhone = signal<string>('');
@@ -77,6 +89,8 @@ export class PosCounterComponent {
   readonly paymentRefError = signal<string>('');
 
   readonly showClearBillDialog = signal<boolean>(false);
+  readonly showAlertsDialog = signal<boolean>(false);
+  readonly retailModeNotice = signal<string>('');
   readonly outOfStockProduct = signal<PosProduct | null>(null);
   readonly checkoutFailedMessage = signal<string>('');
   readonly lastCompletedInvoice = signal<PosInvoice | null>(null);
@@ -91,6 +105,15 @@ export class PosCounterComponent {
   readonly isOwner = computed(() => this.auth.user()?.role === 'OWNER');
   readonly cashierName = computed(() => this.auth.user()?.fullName || 'Showroom Cashier');
   readonly cashierRole = computed(() => (this.isOwner() ? 'Owner · Cashier' : 'Cashier'));
+  readonly cashierInitials = computed(() => {
+    const parts = this.cashierName().trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'SC';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  });
+  readonly lowStockItems = computed(() =>
+    this.allCatalogProducts().filter(p => p.currentStock <= p.minReorderLevel),
+  );
 
   readonly totalCartUnits = computed(() => this.cart().reduce((sum, c) => sum + c.quantity, 0));
   readonly subtotal = computed(() =>
@@ -128,10 +151,25 @@ export class PosCounterComponent {
         next: res => {
           this.products.set(res.products);
           this.customers.set(res.customers);
+          this.pickerCustomers.set(res.customers);
           this.activeOrders.set(res.activeOrders);
           this.tillNumber.set(res.tillNumber);
           this.tillStatus.set(res.tillStatus);
           this.lowStockCount.set(res.lowStockCount);
+
+          if (this.selectedCategory() === 'All Items' && !this.searchQuery().trim()) {
+            this.allCatalogProducts.set(res.products);
+          } else if (this.allCatalogProducts().length === 0) {
+            this.allCatalogProducts.set(res.products);
+          }
+
+          if (this.selectedCategory() === 'All Items' && res.products.length > 0) {
+            const merged = new Set<string>(this.categories());
+            for (const p of res.products) {
+              if (p.category?.trim()) merged.add(p.category.trim());
+            }
+            this.categories.set(Array.from(merged));
+          }
 
           if (!this.selectedCustomer() && res.customers.length > 0) {
             this.selectedCustomer.set(res.customers[0]);
@@ -182,14 +220,51 @@ export class PosCounterComponent {
       this.cart.update(list => [...list, { product: item, quantity: 1 }]);
     }
 
-    if (this.cashReceivedInput() < this.totalPayable()) {
-      this.cashReceivedInput.set(Math.ceil(this.totalPayable() / 5000) * 5000);
+    this.syncCashReceived();
+  }
+
+  private syncCashReceived(forceRound = false): void {
+    if (this.cart().length === 0) {
+      this.cashReceivedInput.set(0);
+      return;
     }
+    const payable = this.totalPayable();
+    if (forceRound || this.cashReceivedInput() < payable) {
+      this.cashReceivedInput.set(Math.ceil(payable / 5000) * 5000);
+    }
+  }
+
+  toggleDepositMode(): void {
+    this.customOrderDepositMode.set(!this.customOrderDepositMode());
+    this.syncCashReceived(true);
+  }
+
+  onDiscountPresetChange(percent: number): void {
+    this.discountPreset.set(+percent);
+    this.syncCashReceived(true);
   }
 
   focusFirstInStockItem(): void {
     const first = this.products().find(p => p.currentStock > 0);
     if (first) this.addToBill(first);
+  }
+
+  startNonCustomRetailOrder(searchInput?: HTMLInputElement): void {
+    this.rightTab.set('BILL');
+    if (this.customOrderDepositMode()) {
+      this.customOrderDepositMode.set(false);
+      this.syncCashReceived(true);
+    }
+    if (this.selectedCategory() !== 'All Items' || this.searchQuery().trim()) {
+      this.selectedCategory.set('All Items');
+      this.searchQuery.set('');
+      this.loadCounter();
+    }
+    this.retailModeNotice.set(
+      'Non-Custom Retail POS active — select ready-made showroom items below or scan/search by SKU to bill immediately.',
+    );
+    searchInput?.focus();
+    document.getElementById('pos-catalog-grid')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   changeQty(productId: number, delta: number): void {
@@ -210,10 +285,12 @@ export class PosCounterComponent {
     this.cart.update(list =>
       list.map(c => (c.product.productId === productId ? { ...c, quantity: next } : c)),
     );
+    this.syncCashReceived();
   }
 
   removeItem(productId: number): void {
     this.cart.update(list => list.filter(c => c.product.productId !== productId));
+    this.syncCashReceived();
   }
 
   confirmClearBill(): void {
@@ -223,15 +300,34 @@ export class PosCounterComponent {
     this.checkoutFailedMessage.set('');
   }
 
-  cycleCustomer(): void {
-    const list = this.customers();
-    if (list.length <= 1) return;
-    const curId = this.selectedCustomer()?.customerId;
-    const idx = list.findIndex(c => c.customerId === curId);
-    this.selectedCustomer.set(list[(idx + 1) % list.length]);
+  openCustomerPicker(): void {
+    this.customerSearchTerm.set('');
+    this.pickerCustomers.set(this.customers());
+    this.showCustomerPickerDialog.set(true);
+  }
+
+  onCustomerSearch(term: string): void {
+    this.customerSearchTerm.set(term);
+    this.searchingCustomers.set(true);
+    this.posService
+      .searchCustomers(term)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.searchingCustomers.set(false)),
+      )
+      .subscribe({
+        next: list => this.pickerCustomers.set(list),
+        error: () => {},
+      });
+  }
+
+  chooseCustomer(customer: PosCustomer | null): void {
+    this.selectedCustomer.set(customer);
+    this.showCustomerPickerDialog.set(false);
   }
 
   openAddCustomerDrawer(): void {
+    this.showCustomerPickerDialog.set(false);
     this.customerFormError.set('');
     this.newCustomerName.set('');
     this.newCustomerPhone.set('');
@@ -366,7 +462,14 @@ export class PosCounterComponent {
       `--------------------------------------------------`,
       `Subtotal: Rs. ${inv.subtotalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
       `Discount: -Rs. ${inv.discountAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
-      `Total Payable: Rs. ${inv.totalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
+      ...(inv.isCustomOrderDeposit
+        ? [
+            `Retail Advance Paid (1/3): Rs. ${inv.totalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
+            `Remaining Balance (2/3): Rs. ${Math.max(0, inv.subtotalAmount - inv.discountAmount - inv.totalAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
+          ]
+        : [
+            `Total Payable: Rs. ${inv.totalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
+          ]),
       `Payment: ${inv.paymentModeLabel} (Received Rs. ${inv.cashReceived.toLocaleString('en-US', { minimumFractionDigits: 2 })} | Change Rs. ${inv.changeDue.toLocaleString('en-US', { minimumFractionDigits: 2 })})`,
     ].join('\n');
 

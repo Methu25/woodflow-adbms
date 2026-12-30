@@ -91,6 +91,12 @@ public sealed class PosCounterController(CounterReceiptService service) : Contro
     public async Task<IActionResult> CloseTillDay(CloseTillDayRequest request, CancellationToken ct, DateOnly? date = null) =>
         ActorId is not int actor ? Forbid() : MapResult(await service.CloseTillDayAsync(actor, ActorName, date, request, ct));
 
+    [Authorize(Policy = AuthorizationPolicies.OwnerOnly)]
+    [HttpPost("till/reopen")]
+    [RequestSizeLimit(4096)]
+    public async Task<IActionResult> ReopenTillDay(CancellationToken ct, DateOnly? date = null) =>
+        ActorId is not int actor ? Forbid() : MapResult(await service.ReopenTillDayAsync(actor, IsOwner, date, ct));
+
     private int? ActorId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id > 0 ? id : null;
     private string ActorName => User.FindFirstValue(ClaimTypes.Name) ?? string.Empty;
     private bool IsOwner => User.IsInRole(Roles.Owner);

@@ -2,10 +2,11 @@ import { CommonModule } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { PermissionsService } from '../../core/auth/permissions.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PosCounterService, PosTillSummary } from './pos-counter.service';
 
 @Component({
@@ -22,11 +23,14 @@ import { PosCounterService, PosTillSummary } from './pos-counter.service';
 })
 export class TillClosingComponent {
   private readonly posService = inject(PosCounterService);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   readonly auth = inject(AuthService);
   readonly permissions = inject(PermissionsService);
+  readonly notifications = inject(NotificationsService);
 
   readonly now = new Date();
+  readonly topSearch = signal<string>('');
 
   readonly navTabs = [
     { label: '01 Counter POS / Billing', route: '/pos', exact: true },
@@ -51,6 +55,19 @@ export class TillClosingComponent {
   readonly isOwner = computed(() => this.auth.user()?.role === 'OWNER');
   readonly cashierName = computed(() => this.auth.user()?.fullName || 'Showroom Cashier');
   readonly cashierRole = computed(() => (this.isOwner() ? 'Owner · Cashier' : 'Cashier'));
+  readonly cashierInitials = computed(() => {
+    const parts = this.cashierName().trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'SC';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  });
+  readonly bellCount = computed(() =>
+    this.isOwner()
+      ? (this.notifications.unreadCount() ?? 0)
+      : (this.summary()?.cashInvoiceCount ?? 0) +
+        (this.summary()?.cardSlipCount ?? 0) +
+        (this.summary()?.bankSlipCount ?? 0),
+  );
 
   readonly isClosed = computed(() => this.summary()?.sessionStatus === 'CLOSED');
   readonly openingFloat = computed(() => this.summary()?.openingFloat ?? 0);
@@ -73,6 +90,9 @@ export class TillClosingComponent {
 
   constructor() {
     this.permissions.refresh().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    if (this.auth.user()?.role === 'OWNER') {
+      this.notifications.refreshUnreadCount();
+    }
     this.loadTill();
   }
 
@@ -145,6 +165,39 @@ export class TillClosingComponent {
         },
         error: err => {
           this.errorMessage.set(err?.error?.message || 'Unable to close till day.');
+        },
+      });
+  }
+
+  onTopSearchEnter(): void {
+    const query = this.topSearch().trim();
+    if (!query) {
+      void this.router.navigate(['/pos']);
+      return;
+    }
+    void this.router.navigate(['/pos/invoices'], { queryParams: { search: query } });
+  }
+
+  reopenDay(): void {
+    if (this.submitting() || !this.isClosed() || !this.isOwner()) return;
+    this.submitting.set(true);
+    this.errorMessage.set('');
+
+    this.posService
+      .reopenTillDay()
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.submitting.set(false)),
+      )
+      .subscribe({
+        next: reopened => {
+          this.summary.set(reopened);
+          this.statusNotice.set(
+            `Register ${reopened.tillNumber} reopened by Owner. Counter POS checkouts and refunds are active again.`,
+          );
+        },
+        error: err => {
+          this.errorMessage.set(err?.error?.message || 'Unable to reopen register session.');
         },
       });
   }

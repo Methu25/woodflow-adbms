@@ -7,6 +7,7 @@
         <path d="M11 11L14.2 14.2" stroke="#68839E" stroke-width="1.6" stroke-linecap="round" />
       </svg>
       <input
+        #posSearchInput
         type="search"
         [ngModel]="searchQuery()"
         (ngModelChange)="onSearchChange($event)"
@@ -28,13 +29,21 @@
         </div>
       </div>
 
-      <a class="notification-bell" routerLink="/pos/till-closing" title="Till Closing & Cash Register Status">
+      <button
+        type="button"
+        class="notification-bell"
+        (click)="showAlertsDialog.set(true)"
+        title="Showroom Low-Stock &amp; POS Alerts"
+        aria-label="Open showroom low-stock and POS alerts"
+      >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M8 2.2C5.9 2.2 4.2 3.9 4.2 6V9.2L2.9 10.8V11.6H13.1V10.8L11.8 9.2V6C11.8 3.9 10.1 2.2 8 2.2Z" stroke="#073763" stroke-width="1.4" />
           <path d="M6.5 12.6C6.7 13.4 7.3 13.9 8 13.9C8.7 13.9 9.3 13.4 9.5 12.6" stroke="#073763" stroke-width="1.4" stroke-linecap="round" />
         </svg>
-        <span class="bell-badge">{{ lowStockCount() }}</span>
-      </a>
+        @if (lowStockCount() > 0) {
+          <span class="bell-badge">{{ lowStockCount() }}</span>
+        }
+      </button>
 
       <span class="vertical-divider" aria-hidden="true"></span>
 
@@ -43,7 +52,7 @@
           <p class="profile-name">{{ cashierName() }}</p>
           <p class="profile-role">{{ cashierRole() }}</p>
         </div>
-        <img class="profile-avatar-img" src="/assets/pos/cashier-avatar.png" alt="Cashier profile" />
+        <div class="profile-avatar" aria-hidden="true">{{ cashierInitials() }}</div>
       </div>
     </div>
   </header>
@@ -78,6 +87,36 @@
     </a>
   </div>
 
+  <!-- Order Type Choice: Non-Custom Retail POS vs Custom Orders -->
+  <div class="order-type-bar" role="region" aria-label="Order type selection">
+    <div class="order-type-copy">
+      <span class="order-type-kicker">Start an Order</span>
+      <p class="order-type-hint">Use Retail POS for showroom stock items, or open Custom Orders for bespoke furniture &amp; deposits.</p>
+    </div>
+    <div class="order-type-actions">
+      <button
+        type="button"
+        class="btn-order-type btn-retail-order"
+        [class.active]="rightTab() === 'BILL' && !customOrderDepositMode()"
+        (click)="startNonCustomRetailOrder(posSearchInput)"
+      >
+        Non-Custom Order (Retail POS)
+      </button>
+      @if (permissions.has('quotations.view')) {
+        <a routerLink="/quotations" class="btn-order-type btn-custom-order">
+          Custom Order →
+        </a>
+      }
+    </div>
+  </div>
+
+  @if (retailModeNotice()) {
+    <div style="margin-bottom: 14px; padding: 10px 14px; border-radius: 10px; background: #eaf3fc; border: 1px solid #1685c5; color: #073763; font-size: 12.5px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+      <span>🛒 {{ retailModeNotice() }}</span>
+      <button type="button" style="border: 0; background: transparent; color: #075b91; font-weight: 700; cursor: pointer;" (click)="retailModeNotice.set('')">✕</button>
+    </div>
+  }
+
   <!-- Success Toast / Checkout Complete State (Figma 196:667) -->
   @if (lastCompletedInvoice(); as completed) {
     <div class="dlg-card" style="background: #eaf3fc; margin-bottom: 16px;">
@@ -99,7 +138,9 @@
   @if (checkoutFailedMessage()) {
     <div class="state-banner state-banner-error" role="alert" style="margin-bottom: 16px;">
       <span class="pill-tag pill-red">Transaction Rolled Back</span>
-      <p class="dlg-title" style="color: #991b1b;">Checkout Failed — Insufficient Stock</p>
+      <p class="dlg-title" style="color: #991b1b;">
+        {{ checkoutFailedMessage().toLowerCase().includes('stock') ? 'Checkout Failed — Insufficient Stock' : 'Checkout Failed' }}
+      </p>
       <p class="dlg-sub" style="color: #0f172a; font-size: 13px;">{{ checkoutFailedMessage() }}</p>
       <div style="width: 100%; background: #e0f2fe; border: 1px solid #1685c5; border-radius: 10px; padding: 10px 14px;">
         <strong style="font-size: 13px; color: #073763;">Your current bill is kept safely</strong>
@@ -114,11 +155,11 @@
     </div>
   }
 
-  <div class="pos-workspace">
+  <div class="pos-workspace" id="pos-catalog-grid">
     <!-- Left Column: Category Pills & 2-Column Showroom Product Grid -->
     <div>
       <div class="category-row" role="tablist" aria-label="Showroom categories">
-        @for (cat of categories; track cat) {
+        @for (cat of categories(); track cat) {
           <button
             type="button"
             class="cat-pill"
@@ -217,16 +258,23 @@
                 <strong>Deposit: {{ formatWhole(order.depositPaid) }} / {{ formatWhole(order.agreedPrice) }}</strong>
               </div>
             </div>
+          } @empty {
+            <p class="order-empty-note">No active custom orders found.</p>
           }
         </div>
+        @if (permissions.has('quotations.view')) {
+          <a routerLink="/quotations" class="btn-order-type btn-custom-order" style="width: 100%; justify-content: center;">
+            Manage Custom Orders →
+          </a>
+        }
       } @else {
         <!-- Customer Selector Row -->
         <div class="customer-box">
-          <div class="cust-left" (click)="cycleCustomer()" title="Click to switch registered showroom customer">
+          <div class="cust-left" (click)="openCustomerPicker()" title="Click to search or select customer">
             <span class="cust-avatar">{{ selectedCustomer()?.initial || 'W' }}</span>
             <div>
-              <p class="cust-name">{{ selectedCustomer()?.fullName || 'Walk-in Customer' }}</p>
-              <p class="cust-sub">{{ selectedCustomer()?.subtitle || 'Select or add customer' }}</p>
+              <p class="cust-name">{{ selectedCustomer()?.fullName || 'Walk-in Customer' }} ▾</p>
+              <p class="cust-sub">{{ selectedCustomer()?.subtitle || 'Walk-in · Click to choose customer' }}</p>
             </div>
           </div>
           <button type="button" class="btn-add-cust" (click)="openAddCustomerDrawer()">
@@ -280,15 +328,15 @@
           </div>
         }
 
-        <!-- Custom Order 33.3% Deposit Toggle -->
+        <!-- Retail Advance 33.3% Deposit Toggle -->
         <div class="deposit-toggle-box">
-          <span>Custom Order Mode (33.3% deposit)</span>
+          <span>Retail Advance Mode (33.3% deposit)</span>
           <button
             type="button"
             class="switch-btn"
             [class.on]="customOrderDepositMode()"
-            (click)="customOrderDepositMode.set(!customOrderDepositMode())"
-            aria-label="Toggle Custom Order 33.3% deposit mode"
+            (click)="toggleDepositMode()"
+            aria-label="Toggle Retail Advance 33.3% deposit mode"
           >
             <span class="switch-knob"></span>
           </button>
@@ -301,7 +349,7 @@
           </p>
           <div class="discount-box">
             @if (isOwner()) {
-              <select [ngModel]="discountPreset()" (ngModelChange)="discountPreset.set(+$event)" aria-label="Owner seasonal discount">
+              <select [ngModel]="discountPreset()" (ngModelChange)="onDiscountPresetChange($event)" aria-label="Owner seasonal discount">
                 <option [ngValue]="10">DISC-10 · 10% Seasonal</option>
                 <option [ngValue]="5">DISC-05 · 5% Loyalty</option>
                 <option [ngValue]="15">DISC-15 · 15% Showroom Suite</option>
@@ -377,7 +425,7 @@
             <strong style="color: #16a34a;">-{{ formatCurrency(discountAmount()) }}</strong>
           </div>
           <div class="tot-payable">
-            <span>{{ customOrderDepositMode() ? '1/3 Deposit Payable' : 'Total Payable' }}</span>
+            <span>{{ customOrderDepositMode() ? 'Retail Advance Payable (1/3)' : 'Total Payable' }}</span>
             <strong>{{ formatCurrency(totalPayable()) }}</strong>
           </div>
         </div>
@@ -397,6 +445,79 @@
     </aside>
   </div>
 </section>
+
+<!-- Searchable Customer Picker Dialog -->
+@if (showCustomerPickerDialog()) {
+  <div class="pos-overlay" role="dialog" aria-modal="true" aria-label="Select Showroom Customer">
+    <div class="pos-dialog">
+      <div class="dlg-header">
+        <div>
+          <h2 class="dlg-title">Select Customer</h2>
+          <p class="dlg-sub">Search registered showroom customers by name or phone</p>
+        </div>
+        <button type="button" class="btn-add-cust" (click)="openAddCustomerDrawer()">+ New Customer</button>
+      </div>
+
+      <div class="dlg-field">
+        <input
+          type="search"
+          [ngModel]="customerSearchTerm()"
+          (ngModelChange)="onCustomerSearch($event)"
+          placeholder="Search name or phone (e.g. Kavinda, 077)..."
+          aria-label="Search registered customers"
+        />
+      </div>
+
+      <div class="cart-list" style="max-height: 280px;">
+        <button
+          type="button"
+          class="customer-box"
+          style="width: 100%; text-align: left; cursor: pointer;"
+          (click)="chooseCustomer(null)"
+        >
+          <div class="cust-left">
+            <span class="cust-avatar" style="background: #64748b;">W</span>
+            <div>
+              <p class="cust-name">Walk-in Customer (Anonymous)</p>
+              <p class="cust-sub">No customer account · Counter cash/card sale</p>
+            </div>
+          </div>
+          @if (!selectedCustomer()) {
+            <span class="pill-tag pill-green">Selected</span>
+          }
+        </button>
+
+        @for (cust of pickerCustomers(); track cust.customerId) {
+          <button
+            type="button"
+            class="customer-box"
+            style="width: 100%; text-align: left; cursor: pointer;"
+            (click)="chooseCustomer(cust)"
+          >
+            <div class="cust-left">
+              <span class="cust-avatar">{{ cust.initial }}</span>
+              <div>
+                <p class="cust-name">{{ cust.fullName }}</p>
+                <p class="cust-sub">{{ cust.phoneNumber }} · {{ cust.deliveryAddress || 'Walk-in' }}</p>
+              </div>
+            </div>
+            @if (selectedCustomer()?.customerId === cust.customerId) {
+              <span class="pill-tag pill-green">Selected</span>
+            }
+          </button>
+        } @empty {
+          <p class="dlg-sub" style="text-align: center; padding: 14px 0;">
+            {{ searchingCustomers() ? 'Searching PostgreSQL customers…' : 'No matching customers found.' }}
+          </p>
+        }
+      </div>
+
+      <div class="dlg-actions">
+        <button type="button" class="btn-dlg btn-dlg-cancel" (click)="showCustomerPickerDialog.set(false)">Close</button>
+      </div>
+    </div>
+  </div>
+}
 
 <!-- Figma 196:345: Counter POS / Add Customer (Drawer) -->
 @if (showAddCustomerDrawer()) {
@@ -553,10 +674,25 @@
           <strong style="color: #15803d;">-{{ formatCurrency(receipt.discountAmount) }}</strong>
         </div>
       }
-      <div class="dlg-row dlg-row-total">
-        <span>Total Payable</span>
-        <strong>{{ formatCurrency(receipt.totalAmount) }}</strong>
-      </div>
+      @if (receipt.isCustomOrderDeposit) {
+        <div class="dlg-row">
+          <span>Net Bill Value</span>
+          <strong>{{ formatCurrency(receipt.subtotalAmount - receipt.discountAmount) }}</strong>
+        </div>
+        <div class="dlg-row dlg-row-total">
+          <span>Retail Advance Paid (1/3)</span>
+          <strong>{{ formatCurrency(receipt.totalAmount) }}</strong>
+        </div>
+        <div class="dlg-row">
+          <span>Remaining Balance (2/3)</span>
+          <strong style="color: #b45309;">{{ formatCurrency(receipt.subtotalAmount - receipt.discountAmount - receipt.totalAmount) }}</strong>
+        </div>
+      } @else {
+        <div class="dlg-row dlg-row-total">
+          <span>Total Payable</span>
+          <strong>{{ formatCurrency(receipt.totalAmount) }}</strong>
+        </div>
+      }
       <div class="dlg-row">
         <span>Cash Received</span>
         <strong>{{ formatCurrency(receipt.cashReceived) }}</strong>
@@ -576,6 +712,54 @@
       <button type="button" class="btn-dlg btn-dlg-cancel" style="width: 100%;" (click)="showReceiptDialog.set(false)">
         Close Preview
       </button>
+    </div>
+  </div>
+}
+
+<!-- POS Showroom Stock & System Alerts Dialog -->
+@if (showAlertsDialog()) {
+  <div class="pos-overlay" role="dialog" aria-modal="true" aria-label="Showroom POS Alerts">
+    <div class="pos-dialog">
+      <div class="dlg-header">
+        <div>
+          <h2 class="dlg-title">Showroom POS Alerts ({{ lowStockCount() }})</h2>
+          <p class="dlg-sub">Items at or below reorder threshold (`current_stock &le; min_reorder_level`) in PostgreSQL</p>
+        </div>
+        <span class="pill-tag pill-amber">{{ tillNumber() }} · {{ tillStatus() }}</span>
+      </div>
+
+      <div class="cart-list" style="max-height: 280px;">
+        @for (item of lowStockItems(); track item.productId) {
+          <div class="dlg-card" style="padding: 10px 12px;">
+            <div class="dlg-row">
+              <strong style="color: #073763;">{{ item.itemName }}</strong>
+              <span class="pill-tag" [ngClass]="item.currentStock === 0 ? 'pill-red' : 'pill-amber'">
+                {{ item.stockBadgeLabel }}
+              </span>
+            </div>
+            <div class="dlg-row" style="font-size: 11.5px;">
+              <span>{{ item.category }} · {{ item.skuCode }}</span>
+              <span>Reorder level: {{ item.minReorderLevel }} units</span>
+            </div>
+          </div>
+        } @empty {
+          <p class="dlg-sub" style="text-align: center; padding: 14px 0;">All showroom furniture items are above reorder thresholds.</p>
+        }
+      </div>
+
+      <div class="dlg-actions">
+        @if (permissions.has('inventory.view')) {
+          <a routerLink="/inventory/alerts" class="btn-dlg btn-dlg-primary" (click)="showAlertsDialog.set(false)">
+            Open Low-Stock Monitor
+          </a>
+        }
+        @if (isOwner()) {
+          <a routerLink="/users/notifications" class="btn-dlg btn-dlg-cancel" (click)="showAlertsDialog.set(false)">
+            Owner Notifications
+          </a>
+        }
+        <button type="button" class="btn-dlg btn-dlg-cancel" (click)="showAlertsDialog.set(false)">Close</button>
+      </div>
     </div>
   </div>
 }

@@ -2,10 +2,11 @@ import { CommonModule } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { ActivatedRoute, RouterLink, RouterLinkActive } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { PermissionsService } from '../../core/auth/permissions.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PosCounterService, PosInvoice } from './pos-counter.service';
 
 @Component({
@@ -22,9 +23,11 @@ import { PosCounterService, PosInvoice } from './pos-counter.service';
 })
 export class InvoiceHistoryComponent {
   private readonly posService = inject(PosCounterService);
+  private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
   readonly auth = inject(AuthService);
   readonly permissions = inject(PermissionsService);
+  readonly notifications = inject(NotificationsService);
 
   readonly now = new Date();
   readonly todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' });
@@ -63,6 +66,15 @@ export class InvoiceHistoryComponent {
   readonly isOwner = computed(() => this.auth.user()?.role === 'OWNER');
   readonly cashierName = computed(() => this.auth.user()?.fullName || 'Showroom Cashier');
   readonly cashierRole = computed(() => (this.isOwner() ? 'Owner · Cashier' : 'Cashier'));
+  readonly cashierInitials = computed(() => {
+    const parts = this.cashierName().trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'SC';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  });
+  readonly bellCount = computed(() =>
+    this.isOwner() ? (this.notifications.unreadCount() ?? this.pendingCount()) : this.pendingCount(),
+  );
 
   readonly pagedInvoices = computed(() => {
     const start = (this.currentPage() - 1) * 8;
@@ -70,9 +82,14 @@ export class InvoiceHistoryComponent {
   });
 
   readonly totalPages = computed(() => Math.max(1, Math.ceil(this.invoices().length / 8)));
+  readonly pageNumbers = computed(() =>
+    Array.from({ length: this.totalPages() }, (_, idx) => idx + 1),
+  );
 
   readonly selectedUnitsCount = computed(() =>
-    (this.selectedInvoice()?.items ?? []).reduce((sum, i) => sum + i.quantity, 0),
+    (this.selectedInvoice()?.items ?? [])
+      .filter(i => !i.isRefunded)
+      .reduce((sum, i) => sum + i.quantity, 0),
   );
 
   readonly multiStepRefundAmount = computed(() => {
@@ -88,7 +105,24 @@ export class InvoiceHistoryComponent {
 
   constructor() {
     this.permissions.refresh().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
+    if (this.auth.user()?.role === 'OWNER') {
+      this.notifications.refreshUnreadCount();
+    }
+    const initialSearch = this.route.snapshot.queryParamMap.get('search')?.trim() ?? '';
+    if (initialSearch) {
+      this.searchQuery.set(initialSearch);
+    }
     this.loadHistory();
+  }
+
+  hasRefundableItems(inv: PosInvoice | null): boolean {
+    if (!inv || inv.invoiceStatus === 'VOIDED') return false;
+    return inv.items.some(i => !i.isRefunded);
+  }
+
+  goToPage(page: number): void {
+    const clamped = Math.min(Math.max(1, page), this.totalPages());
+    this.currentPage.set(clamped);
   }
 
   loadHistory(): void {

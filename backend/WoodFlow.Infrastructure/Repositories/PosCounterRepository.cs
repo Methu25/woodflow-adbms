@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Npgsql;
+using NpgsqlTypes;
 using WoodFlow.Application.DTOs;
 using WoodFlow.Application.Interfaces;
 using WoodFlow.Application.Services;
@@ -227,7 +228,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             """;
 
         await using var cmd = new NpgsqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("search", string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim());
+        cmd.Parameters.AddWithValue("search", NpgsqlDbType.Text, string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim());
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var list = new List<PosCustomerSummary>();
         while (await reader.ReadAsync(ct))
@@ -284,8 +285,8 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             await using var cmd = new NpgsqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("name", request.FullName);
             cmd.Parameters.AddWithValue("phone", request.PhoneNumber);
-            cmd.Parameters.AddWithValue("whatsapp", (object?)request.WhatsappNumber ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("address", (object?)request.DeliveryAddress ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("whatsapp", NpgsqlDbType.Text, (object?)request.WhatsappNumber ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("address", NpgsqlDbType.Text, (object?)request.DeliveryAddress ?? DBNull.Value);
 
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             await reader.ReadAsync(ct);
@@ -312,13 +313,13 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             SELECT
                 co.order_number,
                 COALESCE(c.full_name, 'Walk-in Customer') AS customer_name,
-                co.item_description,
+                COALESCE(co.furniture_description, '') AS furniture_description,
                 co.agreed_price,
                 co.deposit_paid,
-                co.order_status
+                COALESCE(co.order_status, 'DEPOSIT_PENDING') AS order_status
             FROM public.custom_orders co
             LEFT JOIN public.customers c ON c.customer_id = co.customer_id
-            WHERE co.order_status NOT IN ('COMPLETED', 'CANCELLED')
+            WHERE COALESCE(co.order_status, 'DEPOSIT_PENDING') NOT IN ('COMPLETED', 'CANCELLED')
             ORDER BY co.created_at DESC
             LIMIT 10;
             """;
@@ -353,8 +354,25 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
         {
             await FinancialAuditContext.SetAsync(conn, tx, actorId, ct);
 
-            await using var seqCmd = new NpgsqlCommand("SELECT COALESCE(MAX(invoice_id), 890) + 1 FROM public.showroom_invoices;", conn, tx);
-            var nextSeq = Convert.ToInt32(await seqCmd.ExecuteScalarAsync(ct));
+            await using var seqCmd = new NpgsqlCommand("""
+                SELECT pg_advisory_xact_lock(3699901);
+                SELECT COALESCE(
+                    MAX(
+                        CASE
+                            WHEN invoice_number ~ '^INV-[0-9]{4}-[0-9]+$'
+                            THEN SUBSTRING(invoice_number FROM '[0-9]+$')::INT
+                            ELSE invoice_id
+                        END
+                    ),
+                    890
+                ) + 1
+                FROM public.showroom_invoices;
+                """, conn, tx);
+            await using var seqReader = await seqCmd.ExecuteReaderAsync(ct);
+            await seqReader.NextResultAsync(ct);
+            await seqReader.ReadAsync(ct);
+            var nextSeq = seqReader.GetInt32(0);
+            await seqReader.CloseAsync();
             var invoiceNumber = $"INV-{DateTime.UtcNow.AddHours(5.5):yyyy}-{Math.Max(nextSeq, 891):D4}";
 
             const string insertInvoiceSql = """
@@ -376,14 +394,14 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             await using (var invCmd = new NpgsqlCommand(insertInvoiceSql, conn, tx))
             {
                 invCmd.Parameters.AddWithValue("invNo", invoiceNumber);
-                invCmd.Parameters.AddWithValue("custId", (object?)checkout.CustomerId ?? DBNull.Value);
+                invCmd.Parameters.AddWithValue("custId", NpgsqlDbType.Integer, (object?)checkout.CustomerId ?? DBNull.Value);
                 invCmd.Parameters.AddWithValue("subtotal", checkout.SubtotalAmount);
-                invCmd.Parameters.AddWithValue("discCode", (object?)checkout.DiscountCode ?? DBNull.Value);
+                invCmd.Parameters.AddWithValue("discCode", NpgsqlDbType.Text, (object?)checkout.DiscountCode ?? DBNull.Value);
                 invCmd.Parameters.AddWithValue("discPct", checkout.DiscountPercent);
                 invCmd.Parameters.AddWithValue("discAmt", checkout.DiscountAmount);
                 invCmd.Parameters.AddWithValue("total", checkout.TotalAmount);
                 invCmd.Parameters.AddWithValue("mode", checkout.PaymentMode);
-                invCmd.Parameters.AddWithValue("payRef", (object?)checkout.PaymentReference ?? DBNull.Value);
+                invCmd.Parameters.AddWithValue("payRef", NpgsqlDbType.Text, (object?)checkout.PaymentReference ?? DBNull.Value);
                 invCmd.Parameters.AddWithValue("cashRecv", checkout.CashReceived);
                 invCmd.Parameters.AddWithValue("changeDue", checkout.ChangeDue);
                 invCmd.Parameters.AddWithValue("status", checkout.InvoiceStatus);
@@ -440,7 +458,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
                 ledgerCmd.Parameters.AddWithValue("amount", checkout.TotalAmount);
                 ledgerCmd.Parameters.AddWithValue("cashRecv", checkout.CashReceived);
                 ledgerCmd.Parameters.AddWithValue("changeDue", checkout.ChangeDue);
-                ledgerCmd.Parameters.AddWithValue("refCode", (object?)(checkout.PaymentReference ?? invoiceNumber) ?? DBNull.Value);
+                ledgerCmd.Parameters.AddWithValue("refCode", NpgsqlDbType.Text, (object?)(checkout.PaymentReference ?? invoiceNumber) ?? DBNull.Value);
                 ledgerCmd.Parameters.AddWithValue("recordedBy", actorId);
                 ledgerCmd.Parameters.AddWithValue("recordedByName", actorName);
                 await ledgerCmd.ExecuteNonQueryAsync(ct);
@@ -524,9 +542,9 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
 
         await using (var cmd = new NpgsqlCommand(sql, conn))
         {
-            cmd.Parameters.AddWithValue("search", string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim());
-            cmd.Parameters.AddWithValue("mode", (object?)normalizedMode ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("saleDate", date.HasValue ? date.Value.ToDateTime(TimeOnly.MinValue) : DBNull.Value);
+            cmd.Parameters.AddWithValue("search", NpgsqlDbType.Text, string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim());
+            cmd.Parameters.AddWithValue("mode", NpgsqlDbType.Text, (object?)normalizedMode ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("saleDate", NpgsqlDbType.Date, date.HasValue ? date.Value : DBNull.Value);
 
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
@@ -657,17 +675,21 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
         if (existing is null)
             return new(Error: PosWriteError.NotFound, Message: "Invoice not found.");
 
-        if (existing.InvoiceStatus is PosInvoiceStatuses.Voided or PosInvoiceStatuses.Refunded)
-            return new(Error: PosWriteError.AlreadyVoided, Message: $"Invoice #{existing.InvoiceNumber} has already been {existing.InvoiceStatus.ToLowerInvariant()}.");
+        if (existing.InvoiceStatus == PosInvoiceStatuses.Voided ||
+            (existing.Items.Count > 0 && existing.Items.All(i => i.IsRefunded)))
+        {
+            return new(Error: PosWriteError.AlreadyVoided, Message: $"Invoice #{existing.InvoiceNumber} has already been fully {existing.InvoiceStatus.ToLowerInvariant()}.");
+        }
 
+        var activeLines = existing.Items.Where(i => !i.IsRefunded).ToList();
         var targetLines = itemIds is { Count: > 0 }
-            ? existing.Items.Where(i => itemIds.Contains(i.ItemId) && !i.IsRefunded).ToList()
-            : existing.Items.Where(i => !i.IsRefunded).ToList();
+            ? activeLines.Where(i => itemIds.Contains(i.ItemId)).ToList()
+            : activeLines;
 
         if (targetLines.Count == 0)
             return new(Error: PosWriteError.Validation, Message: "Select at least one non-refunded line item to void or return.");
 
-        var isFullVoid = targetLines.Count == existing.Items.Count;
+        var isFullVoid = existing.InvoiceStatus != PosInvoiceStatuses.Refunded && targetLines.Count == existing.Items.Count;
         var newStatus = isFullVoid ? PosInvoiceStatuses.Voided : PosInvoiceStatuses.Refunded;
 
         await using var conn = await database.OpenAsync(ct);
@@ -834,7 +856,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             cmd.Parameters.AddWithValue("variance", variance);
             cmd.Parameters.AddWithValue("gross", session.GrossDayRevenue);
             cmd.Parameters.AddWithValue("safeDeposit", Math.Max(0m, counted - session.OpeningFloat));
-            cmd.Parameters.AddWithValue("date", date.ToDateTime(TimeOnly.MinValue));
+            cmd.Parameters.AddWithValue("date", NpgsqlDbType.Date, date);
             await cmd.ExecuteNonQueryAsync(ct);
         }
         await tx.CommitAsync(ct);
@@ -900,7 +922,36 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             cmd.Parameters.AddWithValue("zReport", zReportNo);
             cmd.Parameters.AddWithValue("closedBy", actorName);
             cmd.Parameters.AddWithValue("verifiedBy", verifier);
-            cmd.Parameters.AddWithValue("date", date.ToDateTime(TimeOnly.MinValue));
+            cmd.Parameters.AddWithValue("date", NpgsqlDbType.Date, date);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+
+        return new(await ReadOrCreateTillSessionAsync(conn, date, ct));
+    }
+
+    public async Task<PosWriteResult<PosTillSessionRecord>> ReopenTillDayAsync(
+        int actorId,
+        DateOnly date,
+        CancellationToken ct)
+    {
+        await using var conn = await database.OpenAsync(ct);
+        await EnsureExtendedSchemaAsync(conn, ct);
+
+        _ = await ReadOrCreateTillSessionAsync(conn, date, ct);
+
+        const string sql = """
+            UPDATE public.pos_till_sessions
+            SET session_status = 'OPEN',
+                closed_at = NULL
+            WHERE session_date = @date;
+            """;
+
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        await FinancialAuditContext.SetAsync(conn, tx, actorId, ct);
+        await using (var cmd = new NpgsqlCommand(sql, conn, tx))
+        {
+            cmd.Parameters.AddWithValue("date", NpgsqlDbType.Date, date);
             await cmd.ExecuteNonQueryAsync(ct);
         }
         await tx.CommitAsync(ct);
@@ -911,22 +962,36 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
     private static async Task<PosTillSessionRecord> ReadOrCreateTillSessionAsync(NpgsqlConnection conn, DateOnly date, CancellationToken ct)
     {
         const string salesAggSql = """
+            WITH inv_net AS (
+                SELECT
+                    si.payment_mode,
+                    COALESCE(si.invoice_status, 'PAID') AS invoice_status,
+                    GREATEST(0.00, si.total_amount + COALESCE(rf.refund_delta, 0.00)) AS net_amount
+                FROM public.showroom_invoices si
+                LEFT JOIN (
+                    SELECT invoice_id, SUM(amount) AS refund_delta
+                    FROM public.cash_counter_transactions
+                    WHERE transaction_type = 'VOID_REFUND'
+                    GROUP BY invoice_id
+                ) rf ON rf.invoice_id = si.invoice_id
+                WHERE DATE(si.invoice_date AT TIME ZONE 'Asia/Colombo') = @saleDate
+                  AND COALESCE(si.invoice_status, 'PAID') <> 'VOIDED'
+            )
             SELECT
-                COUNT(*) FILTER (WHERE payment_mode = 'CASH' AND COALESCE(invoice_status, 'PAID') = 'PAID'),
-                COALESCE(SUM(total_amount) FILTER (WHERE payment_mode = 'CASH' AND COALESCE(invoice_status, 'PAID') = 'PAID'), 0.00),
-                COUNT(*) FILTER (WHERE payment_mode = 'CARD' AND COALESCE(invoice_status, 'PAID') = 'PAID'),
-                COALESCE(SUM(total_amount) FILTER (WHERE payment_mode = 'CARD' AND COALESCE(invoice_status, 'PAID') = 'PAID'), 0.00),
-                COUNT(*) FILTER (WHERE payment_mode = 'BANK_TRANSFER' AND COALESCE(invoice_status, 'PAID') IN ('PAID', 'PENDING')),
-                COALESCE(SUM(total_amount) FILTER (WHERE payment_mode = 'BANK_TRANSFER' AND COALESCE(invoice_status, 'PAID') IN ('PAID', 'PENDING')), 0.00)
-            FROM public.showroom_invoices
-            WHERE DATE(invoice_date AT TIME ZONE 'Asia/Colombo') = @saleDate;
+                COUNT(*) FILTER (WHERE payment_mode = 'CASH' AND invoice_status IN ('PAID', 'REFUNDED') AND net_amount > 0),
+                COALESCE(SUM(net_amount) FILTER (WHERE payment_mode = 'CASH' AND invoice_status IN ('PAID', 'REFUNDED')), 0.00),
+                COUNT(*) FILTER (WHERE payment_mode = 'CARD' AND invoice_status IN ('PAID', 'REFUNDED') AND net_amount > 0),
+                COALESCE(SUM(net_amount) FILTER (WHERE payment_mode = 'CARD' AND invoice_status IN ('PAID', 'REFUNDED')), 0.00),
+                COUNT(*) FILTER (WHERE payment_mode = 'BANK_TRANSFER' AND invoice_status IN ('PAID', 'PENDING', 'REFUNDED') AND net_amount > 0),
+                COALESCE(SUM(net_amount) FILTER (WHERE payment_mode = 'BANK_TRANSFER' AND invoice_status IN ('PAID', 'PENDING', 'REFUNDED')), 0.00)
+            FROM inv_net;
             """;
 
         int cashCount, cardCount, bankCount;
         decimal cashSales, cardSales, bankSales;
         await using (var aggCmd = new NpgsqlCommand(salesAggSql, conn))
         {
-            aggCmd.Parameters.AddWithValue("saleDate", date.ToDateTime(TimeOnly.MinValue));
+            aggCmd.Parameters.AddWithValue("saleDate", NpgsqlDbType.Date, date);
             await using var r = await aggCmd.ExecuteReaderAsync(ct);
             await r.ReadAsync(ct);
             cashCount = r.GetInt32(0);
@@ -967,7 +1032,7 @@ public sealed class PosCounterRepository(Database database) : IPosCounterReposit
             """;
 
         await using var cmd = new NpgsqlCommand(ensureSessionSql, conn);
-        cmd.Parameters.AddWithValue("date", date.ToDateTime(TimeOnly.MinValue));
+        cmd.Parameters.AddWithValue("date", NpgsqlDbType.Date, date);
         cmd.Parameters.AddWithValue("n5000", init5000);
         cmd.Parameters.AddWithValue("n1000", init1000);
         cmd.Parameters.AddWithValue("n500", init500);

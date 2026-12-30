@@ -496,4 +496,24 @@ public sealed class CounterReceiptService(IPosCounterRepository repository)
             ? new(MapTillSession(closed.Data))
             : new(Error: closed.Error, Message: closed.Message);
     }
+
+    public async Task<PosWriteResult<PosTillSummaryDto>> ReopenTillDayAsync(
+        int actorId,
+        bool isOwner,
+        DateOnly? date,
+        CancellationToken ct)
+    {
+        if (!isOwner)
+        {
+            return new(
+                Error: PosWriteError.OwnerAuthorizationRequired,
+                Message: "Only an Owner account can reopen a closed showroom till session.");
+        }
+
+        var targetDate = date ?? DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+        var reopened = await repository.ReopenTillDayAsync(actorId, targetDate, ct);
+        return reopened.Error == PosWriteError.None && reopened.Data is not null
+            ? new(MapTillSession(reopened.Data))
+            : new(Error: reopened.Error, Message: reopened.Message);
+    }
 }

@@ -35,6 +35,7 @@ public sealed class PosCounterTests
         Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await pos.CreateInvoice(null!, default));
         Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await pos.UpdateTillCount(null!, default));
         Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await pos.CloseTillDay(null!, default));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await pos.ReopenTillDay(default));
         Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await pos.VoidOrRefundInvoice(1, null!, default));
         Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await advances.IssueAdvance(null!, default));
         Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await advances.SettleAdvance(null!, default));
@@ -199,6 +200,98 @@ public sealed class PosCounterTests
             DiscountPercent: 0m,
             DiscountAmount: 0m));
         Assert.Equal(HttpStatusCode.Conflict, postLockSale.StatusCode);
+
+        // Assistant cannot reopen closed till (OwnerOnly -> 403 Forbidden)
+        using var assistant = factory.Client();
+        await Login(assistant, "assistant");
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(assistant, HttpMethod.Post, "/api/pos/till/reopen", new { })).StatusCode);
+
+        // Owner can reopen till to resume sales
+        var reopenResp = await Send(owner, HttpMethod.Post, "/api/pos/till/reopen", new { });
+        Assert.Equal(HttpStatusCode.OK, reopenResp.StatusCode);
+        var reopened = (await reopenResp.Content.ReadFromJsonAsync<PosTillSummaryDto>())!;
+        Assert.Equal("OPEN", reopened.SessionStatus);
+    }
+
+    [Fact]
+    public async Task PartialLineItemRefundKeepsRemainingRevenueAndAllowsFollowUpRefund()
+    {
+        await using var factory = new PosFactory();
+        using var owner = factory.Client();
+        await Login(owner, "owner");
+
+        // Create 2-item CASH invoice: 45,000 + 62,500 = 107,500
+        var saleResp = await Send(owner, HttpMethod.Post, "/api/pos/invoices", new CreatePosInvoiceRequest(
+            CustomerId: 1,
+            Items: [new CreatePosInvoiceItemRequest(1, 1), new CreatePosInvoiceItemRequest(3, 1)],
+            PaymentMode: "CASH",
+            PaymentReference: null,
+            CashReceived: 110000m,
+            DiscountCode: null,
+            DiscountPercent: 0m,
+            DiscountAmount: 0m));
+        Assert.Equal(HttpStatusCode.Created, saleResp.StatusCode);
+        var created = (await saleResp.Content.ReadFromJsonAsync<PosInvoiceDto>())!;
+        var line1 = created.Items.Single(i => i.ProductId == 1);
+        var line2 = created.Items.Single(i => i.ProductId == 3);
+
+        // Partial refund of line1 (45,000) -> status REFUNDED, net cash sales = 62,500
+        var partialResp = await Send(owner, HttpMethod.Post, $"/api/pos/invoices/{created.InvoiceId}/void",
+            new VoidRefundInvoiceRequest("Damaged armrest on lounge", "1234", [line1.ItemId]));
+        Assert.Equal(HttpStatusCode.OK, partialResp.StatusCode);
+        var afterFirst = (await partialResp.Content.ReadFromJsonAsync<PosInvoiceDto>())!;
+        Assert.Equal("REFUNDED", afterFirst.InvoiceStatus);
+        Assert.True(afterFirst.Items.Single(i => i.ItemId == line1.ItemId).IsRefunded);
+        Assert.False(afterFirst.Items.Single(i => i.ItemId == line2.ItemId).IsRefunded);
+
+        var tillMid = (await owner.GetFromJsonAsync<PosTillSummaryDto>("/api/pos/till/current"))!;
+        Assert.Equal(62500m, tillMid.CashSalesAmount);
+
+        // Follow-up refund of remaining line2 (62,500) succeeds and brings net cash sales to 0
+        var secondResp = await Send(owner, HttpMethod.Post, $"/api/pos/invoices/{created.InvoiceId}/void",
+            new VoidRefundInvoiceRequest("Customer returned dining table too", "1234", [line2.ItemId]));
+        Assert.Equal(HttpStatusCode.OK, secondResp.StatusCode);
+        var afterSecond = (await secondResp.Content.ReadFromJsonAsync<PosInvoiceDto>())!;
+        Assert.All(afterSecond.Items, item => Assert.True(item.IsRefunded));
+
+        var tillEnd = (await owner.GetFromJsonAsync<PosTillSummaryDto>("/api/pos/till/current"))!;
+        Assert.Equal(0m, tillEnd.CashSalesAmount);
+    }
+
+    [Fact]
+    public async Task PosContextReturnsActiveCustomOrdersAndSupportsRetailAdvanceCheckout()
+    {
+        await using var factory = new PosFactory();
+        using var owner = factory.Client();
+        await Login(owner, "owner");
+
+        var context = (await owner.GetFromJsonAsync<PosCounterContextResponseDto>("/api/pos/context"))!;
+        var activeOrder = Assert.Single(context.ActiveOrders);
+        Assert.Equal("ORD-20261229-0001", activeOrder.OrderNumber);
+        Assert.Equal("CONFIRMED", activeOrder.Status);
+        Assert.Equal("Custom 6-Seater Teak Dining Table (Teak, Qty 1)", activeOrder.ItemSummary);
+
+        // Retail advance (1/3 deposit) on showroom item (45,000 / 3 = 15,000) still deducts stock
+        var advanceResp = await Send(owner, HttpMethod.Post, "/api/pos/invoices", new CreatePosInvoiceRequest(
+            CustomerId: 1,
+            Items: [new CreatePosInvoiceItemRequest(1, 1)],
+            PaymentMode: "CASH",
+            PaymentReference: null,
+            CashReceived: 20000m,
+            DiscountCode: null,
+            DiscountPercent: 0m,
+            DiscountAmount: 0m,
+            IsCustomOrderDeposit: true));
+        Assert.Equal(HttpStatusCode.Created, advanceResp.StatusCode);
+
+        var invoice = (await advanceResp.Content.ReadFromJsonAsync<PosInvoiceDto>())!;
+        Assert.True(invoice.IsCustomOrderDeposit);
+        Assert.Equal(45000m, invoice.SubtotalAmount);
+        Assert.Equal(15000m, invoice.TotalAmount);
+        Assert.Equal(5000m, invoice.ChangeDue);
+
+        var afterAdvance = (await owner.GetFromJsonAsync<PosCounterContextResponseDto>("/api/pos/context"))!;
+        Assert.Equal(1, afterAdvance.Products.Single(p => p.ProductId == 1).CurrentStock);
     }
 
     private sealed class PosFactory : WebApplicationFactory<Program>
@@ -292,7 +385,16 @@ public sealed class PosCounterTests
         }
 
         public Task<IReadOnlyList<PosActiveOrderSummary>> ListActiveOrdersAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<PosActiveOrderSummary>>([]);
+            Task.FromResult<IReadOnlyList<PosActiveOrderSummary>>(
+            [
+                new PosActiveOrderSummary(
+                    "ORD-20261229-0001",
+                    "Nimal Silva",
+                    "Custom 6-Seater Teak Dining Table (Teak, Qty 1)",
+                    180000m,
+                    60000m,
+                    "CONFIRMED")
+            ]);
 
         public Task<IReadOnlyList<ShowroomInvoiceRecord>> ListInvoicesAsync(string? search, string? paymentMode, DateOnly? date, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<ShowroomInvoiceRecord>>(_invoices.ToList());
@@ -327,40 +429,87 @@ public sealed class PosCounterTests
             var idx = _invoices.FindIndex(i => i.InvoiceId == invoiceId);
             if (idx < 0) return Task.FromResult(new PosWriteResult<ShowroomInvoiceRecord>(Error: PosWriteError.NotFound));
             var existing = _invoices[idx];
-            foreach (var line in existing.Items)
+            if (existing.InvoiceStatus == "VOIDED" || existing.Items.All(i => i.IsRefunded))
+                return Task.FromResult(new PosWriteResult<ShowroomInvoiceRecord>(Error: PosWriteError.AlreadyVoided));
+
+            var active = existing.Items.Where(i => !i.IsRefunded).ToList();
+            var target = itemIds is { Count: > 0 } ? active.Where(i => itemIds.Contains(i.ItemId)).ToList() : active;
+            if (target.Count == 0)
+                return Task.FromResult(new PosWriteResult<ShowroomInvoiceRecord>(Error: PosWriteError.Validation));
+
+            foreach (var line in target)
             {
                 var p = _products[line.ProductId];
                 _products[line.ProductId] = p with { CurrentStock = p.CurrentStock + line.Quantity };
             }
-            var updated = existing with { InvoiceStatus = "VOIDED", VoidReason = reason, VoidedAt = DateTimeOffset.UtcNow };
+
+            var targetIds = target.Select(t => t.ItemId).ToHashSet();
+            var updatedItems = existing.Items.Select(i => targetIds.Contains(i.ItemId) ? i with { IsRefunded = true } : i).ToList();
+            var isFullVoid = existing.InvoiceStatus != "REFUNDED" && target.Count == existing.Items.Count;
+            var updated = existing with
+            {
+                InvoiceStatus = isFullVoid ? "VOIDED" : "REFUNDED",
+                VoidReason = reason,
+                VoidedAt = DateTimeOffset.UtcNow,
+                Items = updatedItems
+            };
             _invoices[idx] = updated;
             return Task.FromResult(new PosWriteResult<ShowroomInvoiceRecord>(updated));
         }
 
-        public Task<PosTillSessionRecord> GetTillSessionAsync(DateOnly date, CancellationToken ct) => Task.FromResult(_till);
+        public Task<PosTillSessionRecord> GetTillSessionAsync(DateOnly date, CancellationToken ct) => Task.FromResult(CurrentTill());
 
         public Task<PosTillSessionRecord> SaveTillCountAsync(int actorId, DateOnly date, TillDenominationRequest r, CancellationToken ct)
         {
+            var current = CurrentTill();
             var counted = (r.Notes5000Count * 5000m) + (r.Notes1000Count * 1000m) + (r.Notes500Count * 500m) + (r.Notes100Count * 100m) + (r.Coins50Count * 50m);
-            _till = _till with
+            _till = current with
             {
                 Notes5000Count = r.Notes5000Count, Notes1000Count = r.Notes1000Count, Notes500Count = r.Notes500Count,
                 Notes100Count = r.Notes100Count, Coins50Count = r.Coins50Count, CountedCashAmount = counted,
-                VarianceAmount = counted - _till.ExpectedCashAmount
+                VarianceAmount = counted - current.ExpectedCashAmount
             };
-            return Task.FromResult(_till);
+            return Task.FromResult(CurrentTill());
         }
 
         public Task<PosWriteResult<PosTillSessionRecord>> CloseTillDayAsync(int actorId, string actorName, DateOnly date, CloseTillDayRequest r, CancellationToken ct)
         {
+            var current = CurrentTill();
             var counted = (r.Notes5000Count * 5000m) + (r.Notes1000Count * 1000m) + (r.Notes500Count * 500m) + (r.Notes100Count * 100m) + (r.Coins50Count * 50m);
-            _till = _till with
+            _till = current with
             {
-                CountedCashAmount = counted, VarianceAmount = counted - _till.ExpectedCashAmount,
+                CountedCashAmount = counted, VarianceAmount = counted - current.ExpectedCashAmount,
                 SessionStatus = "CLOSED", ZReportNumber = $"ZR-{date:yyyy-MMdd}-01",
                 ClosedByName = actorName, VerifiedByName = r.VerifiedByName ?? "Wimalasiri (Owner)", ClosedAt = DateTimeOffset.UtcNow
             };
-            return Task.FromResult(new PosWriteResult<PosTillSessionRecord>(_till));
+            return Task.FromResult(new PosWriteResult<PosTillSessionRecord>(CurrentTill()));
+        }
+
+        public Task<PosWriteResult<PosTillSessionRecord>> ReopenTillDayAsync(int actorId, DateOnly date, CancellationToken ct)
+        {
+            _till = _till with { SessionStatus = "OPEN", ClosedAt = null };
+            return Task.FromResult(new PosWriteResult<PosTillSessionRecord>(CurrentTill()));
+        }
+
+        private PosTillSessionRecord CurrentTill()
+        {
+            decimal NetAmount(ShowroomInvoiceRecord inv)
+            {
+                if (inv.InvoiceStatus == "VOIDED") return 0m;
+                var activeSubtotal = inv.Items.Where(i => !i.IsRefunded).Sum(i => i.Subtotal);
+                return inv.SubtotalAmount > 0m ? Math.Round(inv.TotalAmount * (activeSubtotal / inv.SubtotalAmount), 2) : 0m;
+            }
+
+            var cashSales = _invoices.Where(i => i.PaymentMode == "CASH").Sum(NetAmount);
+            var cashCount = _invoices.Count(i => i.PaymentMode == "CASH" && NetAmount(i) > 0m);
+            var expected = _till.OpeningFloat + cashSales;
+            return _till with
+            {
+                CashInvoiceCount = cashCount,
+                CashSalesAmount = cashSales,
+                ExpectedCashAmount = expected,
+                VarianceAmount = _till.CountedCashAmount - expected
+            };
         }
     }
 }

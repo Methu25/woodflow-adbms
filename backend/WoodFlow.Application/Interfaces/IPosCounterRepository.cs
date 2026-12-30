@@ -44,4 +44,5 @@ public interface IPosCounterRepository
     Task<PosTillSessionRecord> GetTillSessionAsync(DateOnly date, CancellationToken ct);
     Task<PosTillSessionRecord> SaveTillCountAsync(int actorId, DateOnly date, TillDenominationRequest request, CancellationToken ct);
     Task<PosWriteResult<PosTillSessionRecord>> CloseTillDayAsync(int actorId, string actorName, DateOnly date, CloseTillDayRequest request, CancellationToken ct);
+    Task<PosWriteResult<PosTillSessionRecord>> ReopenTillDayAsync(int actorId, DateOnly date, CancellationToken ct);
 }

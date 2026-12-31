@@ -55,6 +55,8 @@ builder.Services.AddSingleton<ICustomOrderPaymentRepository, CustomOrderPaymentR
 builder.Services.AddSingleton<CustomOrderPaymentService>();
 builder.Services.AddSingleton<IInstallmentRepository, CustomOrderInstallmentRepository>();
 builder.Services.AddSingleton<CustomOrderInstallmentService>();
+builder.Services.AddSingleton<IFullPaymentsRepository, FullPaymentsRepository>();
+builder.Services.AddSingleton<FullPaymentsService>();
 builder.Services.AddSingleton<IOwnerNotificationRepository, OwnerNotificationRepository>();
 builder.Services.AddScoped<IWorkshopCarpentryService, WorkshopCarpentryService>();
 builder.Services.AddScoped<AccountCookieEvents>();

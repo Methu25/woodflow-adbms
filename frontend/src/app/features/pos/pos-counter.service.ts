@@ -3,6 +3,11 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, switchMap, timeout } from 'rxjs';
 import { API_URL } from '../../core/api-url.token';
 import { AuthService } from '../../core/auth/auth.service';
+import {
+  CustomOrderPaymentReceipt,
+  InstallmentAgreementDetails,
+  InstallmentPolicy,
+} from '../custom-quotations/custom-quotations.service';
 
 export type PosPaymentMode = 'CASH' | 'CARD' | 'BANK_TRANSFER';
 export type PosInvoiceStatus = 'PAID' | 'PENDING' | 'VOIDED' | 'REFUNDED';
@@ -20,6 +25,98 @@ export interface PosProduct {
   stockBadgeLabel: string;
   imageKey: string;
   imageUrl: string;
+  costPrice?: number | null;
+}
+
+export interface PosDiscountPolicy {
+  safeAssistantMaxDiscountPercent: number;
+  defaultDiscountPercent: number;
+  assistantMaxDeltaPercent: number;
+  canViewCost: boolean;
+  canApproveDiscounts: boolean;
+  canApproveInstallments: boolean;
+}
+
+export interface PosProofUploadResponse {
+  fileName: string;
+  contentType: string;
+  storageKey: string;
+}
+
+export interface PosDraftItem {
+  productId: number;
+  skuCode: string;
+  itemName: string;
+  quantity: number;
+  unitPrice: number;
+  costPrice?: number | null;
+}
+
+export interface PosDraftInstallmentPayload {
+  isTrustedCustomer: boolean;
+  guarantorName: string;
+  guarantorPhone: string;
+  guarantorNic: string;
+  guarantorAddress: string;
+  guaranteeNotes: string | null;
+  collectionOption: 'KEEP_IN_SHOP' | 'EARLY_COLLECTION';
+  installmentCount: 3 | 6;
+  chargeType: 'PERCENT' | 'FIXED';
+  chargeValue: number;
+  completionDiscountPercent: number | null;
+  dueDates: string[];
+  initialPaymentAmount: number;
+  guaranteeFileName?: string | null;
+  guaranteeContentType?: string | null;
+  guaranteeStorageKey?: string | null;
+}
+
+export interface SavePosDraftBillRequest {
+  customerId: number | null;
+  items: CreatePosInvoiceItemRequest[];
+  planType: 'FULL' | 'INSTALLMENTS';
+  fullPaymentMode: 'FULL' | 'ADVANCE_THIRD' | 'CUSTOM_ADVANCE';
+  customAdvanceAmount: number | null;
+  discountType: 'PERCENT' | 'FIXED';
+  discountValue: number;
+  paymentMode: PosPaymentMode;
+  notes?: string | null;
+  submitForApproval: boolean;
+  approvalType: 'NONE' | 'DISCOUNT' | 'INSTALLMENT';
+  installmentPayload?: PosDraftInstallmentPayload | null;
+}
+
+export interface PosDraftBill {
+  draftId: number;
+  draftNumber: string;
+  draftStatus: 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'CONVERTED' | 'CANCELLED';
+  approvalType: 'NONE' | 'DISCOUNT' | 'INSTALLMENT';
+  customerId: number | null;
+  customerName: string;
+  customerPhone: string | null;
+  planType: 'FULL' | 'INSTALLMENTS';
+  fullPaymentMode: 'FULL' | 'ADVANCE_THIRD' | 'CUSTOM_ADVANCE';
+  customAdvanceAmount: number | null;
+  discountType: 'PERCENT' | 'FIXED';
+  discountValue: number;
+  paymentMode: PosPaymentMode;
+  items: PosDraftItem[];
+  installmentPayload: PosDraftInstallmentPayload | null;
+  subtotalAmount: number;
+  discountAmount: number;
+  netAmount: number;
+  totalCostAmount: number | null;
+  estimatedProfitAmount: number | null;
+  profitMarginPercent: number | null;
+  notes: string | null;
+  createdBy: number | null;
+  createdByName: string;
+  approvedBy: number | null;
+  approvedByName: string | null;
+  approvedAt: string | null;
+  approvalNotes: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface PosCustomer {
@@ -49,6 +146,8 @@ export interface PosCounterContextResponse {
   tillStatus: 'OPEN' | 'CLOSED';
   openingFloat: number;
   lowStockCount: number;
+  discountPolicy?: PosDiscountPolicy | null;
+  pendingDraftsCount?: number;
 }
 
 export interface CreatePosCustomerRequest {
@@ -73,6 +172,52 @@ export interface CreatePosInvoiceRequest {
   discountPercent: number;
   discountAmount: number;
   isCustomOrderDeposit: boolean;
+  idempotencyKey?: string | null;
+  advanceAmount?: number | null;
+  proofFileName?: string | null;
+  proofContentType?: string | null;
+  proofStorageKey?: string | null;
+  draftId?: number | null;
+}
+
+export interface CreatePosInstallmentCheckoutRequest {
+  customerId: number;
+  items: CreatePosInvoiceItemRequest[];
+  discountCode?: string | null;
+  discountPercent: number;
+  discountAmount: number;
+  isTrustedCustomer: boolean;
+  guarantorName: string;
+  guarantorPhone: string;
+  guarantorNic: string;
+  guarantorAddress: string;
+  guaranteeNotes?: string | null;
+  collectionOption: 'KEEP_IN_SHOP' | 'EARLY_COLLECTION';
+  installmentCount: 3 | 6;
+  chargeType: 'PERCENT' | 'FIXED';
+  chargeValue: number;
+  completionDiscountPercent: number | null;
+  dueDates: string[];
+  initialPaymentAmount: number;
+  initialPaymentMethod: PosPaymentMode;
+  paymentReference?: string | null;
+  cashReceived: number;
+  idempotencyKey?: string | null;
+  proofFileName?: string | null;
+  proofContentType?: string | null;
+  proofStorageKey?: string | null;
+  guaranteeFileName?: string | null;
+  guaranteeContentType?: string | null;
+  guaranteeStorageKey?: string | null;
+  draftId?: number | null;
+}
+
+export interface PosInstallmentCheckoutResponse {
+  invoice: PosInvoice;
+  agreement: InstallmentAgreementDetails;
+  initialReceipt: CustomOrderPaymentReceipt;
+  changeDue: number;
+  wasDuplicate: boolean;
 }
 
 export interface PosInvoiceItem {
@@ -114,6 +259,16 @@ export interface PosInvoice {
   voidedAt: string | null;
   items: PosInvoiceItem[];
   whatsappShareUrl: string;
+  netBillAmount?: number;
+  remainingBalance?: number;
+  deliveryConfirmed?: boolean;
+  hasProofImage?: boolean;
+  proofFileName?: string | null;
+  proofUrl?: string | null;
+  paymentPlan?: string;
+  extraDepositCount?: number;
+  extraDepositsPaid?: number;
+  linkedInstallmentAgreementNumber?: string | null;
 }
 
 export interface PosInvoiceHistoryResponse {
@@ -136,6 +291,7 @@ export interface TillDenominationRequest {
   notes500Count: number;
   notes100Count: number;
   coins50Count: number;
+  coinsAmount: number;
 }
 
 export interface CloseTillDayRequest extends TillDenominationRequest {
@@ -160,6 +316,7 @@ export interface PosTillSummary {
   notes500Count: number;
   notes100Count: number;
   coins50Count: number;
+  coinsAmount: number;
   countedCashAmount: number;
   expectedCashAmount: number;
   varianceAmount: number;
@@ -212,6 +369,17 @@ export class PosCounterService {
     );
   }
 
+  getInstallmentPolicy(): Observable<InstallmentPolicy> {
+    return this.http.get<InstallmentPolicy>(`${this.apiUrl}/installments/policy`).pipe(timeout(12000));
+  }
+
+  createInstallmentCheckout(request: CreatePosInstallmentCheckoutRequest): Observable<PosInstallmentCheckoutResponse> {
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() => this.http.post<PosInstallmentCheckoutResponse>(`${this.baseUrl}/invoices/installment`, request)),
+      timeout(15000),
+    );
+  }
+
   listInvoices(search = '', paymentMode = 'All', date = ''): Observable<PosInvoiceHistoryResponse> {
     const params: Record<string, string> = {};
     if (search.trim()) params['search'] = search.trim();
@@ -253,6 +421,68 @@ export class PosCounterService {
   reopenTillDay(): Observable<PosTillSummary> {
     return this.auth.refreshCsrf().pipe(
       switchMap(() => this.http.post<PosTillSummary>(`${this.baseUrl}/till/reopen`, {})),
+      timeout(12000),
+    );
+  }
+
+  uploadProof(file: File, kind: 'PAYMENT_PROOF' | 'GUARANTEE_DOC' = 'PAYMENT_PROOF'): Observable<PosProofUploadResponse> {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('kind', kind);
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() => this.http.post<PosProofUploadResponse>(`${this.baseUrl}/proofs`, fd)),
+      timeout(20000),
+    );
+  }
+
+  listDrafts(): Observable<PosDraftBill[]> {
+    return this.http.get<PosDraftBill[]>(`${this.baseUrl}/drafts`).pipe(timeout(12000));
+  }
+
+  saveDraft(request: SavePosDraftBillRequest): Observable<PosDraftBill> {
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() => this.http.post<PosDraftBill>(`${this.baseUrl}/drafts`, request)),
+      timeout(12000),
+    );
+  }
+
+  updateDraft(draftId: number, request: SavePosDraftBillRequest): Observable<PosDraftBill> {
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() => this.http.put<PosDraftBill>(`${this.baseUrl}/drafts/${draftId}`, request)),
+      timeout(12000),
+    );
+  }
+
+  approveDraftDiscount(
+    draftId: number,
+    discountType: 'PERCENT' | 'FIXED',
+    discountValue: number,
+    approvalNotes = '',
+  ): Observable<PosDraftBill> {
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() =>
+        this.http.post<PosDraftBill>(`${this.baseUrl}/drafts/${draftId}/approve-discount`, {
+          discountType,
+          discountValue,
+          approvalNotes: approvalNotes.trim() || null,
+        }),
+      ),
+      timeout(12000),
+    );
+  }
+
+  returnDraft(draftId: number, notes = ''): Observable<PosDraftBill> {
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() =>
+        this.http.post<PosDraftBill>(`${this.baseUrl}/drafts/${draftId}/return`, { notes: notes.trim() || null }),
+      ),
+      timeout(12000),
+    );
+  }
+
+  cancelDraft(draftId: number): Observable<boolean> {
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() => this.http.delete<boolean>(`${this.baseUrl}/drafts/${draftId}`)),
       timeout(12000),
     );
   }

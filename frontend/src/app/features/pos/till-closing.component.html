@@ -151,37 +151,44 @@
           <tr>
             <td>Rs. 5,000 Notes</td>
             <td>
-              <input type="number" min="0" class="denom-input" [disabled]="isClosed()" [ngModel]="notes5000()" (ngModelChange)="notes5000.set(+$event); onDenomChange()" aria-label="Rs. 5000 notes count" />
+              <input type="number" min="0" step="1" class="denom-input" [disabled]="isClosed()" [ngModel]="notes5000()" (ngModelChange)="setNoteCount(notes5000, $event)" aria-label="Rs. 5000 notes count" />
             </td>
             <td>{{ formatCurrency(notes5000() * 5000) }}</td>
           </tr>
           <tr>
             <td>Rs. 1,000 Notes</td>
             <td>
-              <input type="number" min="0" class="denom-input" [disabled]="isClosed()" [ngModel]="notes1000()" (ngModelChange)="notes1000.set(+$event); onDenomChange()" aria-label="Rs. 1000 notes count" />
+              <input type="number" min="0" step="1" class="denom-input" [disabled]="isClosed()" [ngModel]="notes1000()" (ngModelChange)="setNoteCount(notes1000, $event)" aria-label="Rs. 1000 notes count" />
             </td>
             <td>{{ formatCurrency(notes1000() * 1000) }}</td>
           </tr>
           <tr>
             <td>Rs. 500 Notes</td>
             <td>
-              <input type="number" min="0" class="denom-input" [disabled]="isClosed()" [ngModel]="notes500()" (ngModelChange)="notes500.set(+$event); onDenomChange()" aria-label="Rs. 500 notes count" />
+              <input type="number" min="0" step="1" class="denom-input" [disabled]="isClosed()" [ngModel]="notes500()" (ngModelChange)="setNoteCount(notes500, $event)" aria-label="Rs. 500 notes count" />
             </td>
             <td>{{ formatCurrency(notes500() * 500) }}</td>
           </tr>
           <tr>
             <td>Rs. 100 Notes</td>
             <td>
-              <input type="number" min="0" class="denom-input" [disabled]="isClosed()" [ngModel]="notes100()" (ngModelChange)="notes100.set(+$event); onDenomChange()" aria-label="Rs. 100 notes count" />
+              <input type="number" min="0" step="1" class="denom-input" [disabled]="isClosed()" [ngModel]="notes100()" (ngModelChange)="setNoteCount(notes100, $event)" aria-label="Rs. 100 notes count" />
             </td>
             <td>{{ formatCurrency(notes100() * 100) }}</td>
           </tr>
           <tr>
-            <td>Coins &amp; Rs. 50</td>
+            <td>Rs. 50 Notes</td>
             <td>
-              <input type="number" min="0" class="denom-input" [disabled]="isClosed()" [ngModel]="coins50()" (ngModelChange)="coins50.set(+$event); onDenomChange()" aria-label="Coins and Rs. 50 count" />
+              <input type="number" min="0" step="1" class="denom-input" [disabled]="isClosed()" [ngModel]="coins50()" (ngModelChange)="setNoteCount(coins50, $event)" aria-label="Rs. 50 notes count" />
             </td>
             <td>{{ formatCurrency(coins50() * 50) }}</td>
+          </tr>
+          <tr>
+            <td>Small Notes &amp; Coins (LKR)</td>
+            <td>
+              <input type="number" min="0" step="0.01" class="denom-input" [disabled]="isClosed()" [ngModel]="coinsAmount()" (ngModelChange)="setCoinsAmount($event)" aria-label="Small notes and coins amount in LKR" />
+            </td>
+            <td>{{ formatCurrency(coinsAmount()) }}</td>
           </tr>
         </tbody>
       </table>
@@ -271,9 +278,9 @@
 
       <div class="locked-navy-card" [class.dimmed]="!isClosed()">
         <div class="locked-head">
-          <span class="lock-badge-icon">🔒</span>
+          <span class="lock-badge-icon">{{ isClosed() ? '🔒' : '🔓' }}</span>
           <div>
-            <h3 class="locked-title">Locked State · {{ summary()?.tillNumber || 'Till #01' }} {{ isClosed() ? 'Closed' : 'Open' }}</h3>
+            <h3 class="locked-title">{{ isClosed() ? 'Locked State' : 'Shift Register' }} · {{ summary()?.tillNumber || 'Till #01' }} {{ isClosed() ? 'Closed' : 'Open' }}</h3>
             <p class="locked-zsub">Z-Report #{{ summary()?.zReportNumber || 'Pending Close' }}</p>
           </div>
         </div>

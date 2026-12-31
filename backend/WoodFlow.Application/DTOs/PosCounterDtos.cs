@@ -12,7 +12,17 @@ public sealed record PosProductDto(
     string StockStatus,
     string StockBadgeLabel,
     string ImageKey,
-    string ImageUrl
+    string ImageUrl,
+    decimal? CostPrice = null
+);
+
+public sealed record PosDiscountPolicyDto(
+    decimal SafeAssistantMaxDiscountPercent,
+    decimal DefaultDiscountPercent,
+    decimal AssistantMaxDeltaPercent,
+    bool CanViewCost,
+    bool CanApproveDiscounts,
+    bool CanApproveInstallments
 );
 
 public sealed record PosCustomerDto(
@@ -41,7 +51,9 @@ public sealed record PosCounterContextResponseDto(
     string TillNumber,
     string TillStatus,
     decimal OpeningFloat,
-    int LowStockCount
+    int LowStockCount,
+    PosDiscountPolicyDto? DiscountPolicy = null,
+    int PendingDraftsCount = 0
 );
 
 public sealed record CreatePosCustomerRequest(
@@ -65,7 +77,53 @@ public sealed record CreatePosInvoiceRequest(
     string? DiscountCode,
     decimal DiscountPercent,
     decimal DiscountAmount,
-    bool IsCustomOrderDeposit = false
+    bool IsCustomOrderDeposit = false,
+    string? IdempotencyKey = null,
+    decimal? AdvanceAmount = null,
+    string? ProofFileName = null,
+    string? ProofContentType = null,
+    string? ProofStorageKey = null,
+    int? DraftId = null
+);
+
+public sealed record CreatePosInstallmentCheckoutRequest(
+    int CustomerId,
+    IReadOnlyList<CreatePosInvoiceItemRequest> Items,
+    string? DiscountCode,
+    decimal DiscountPercent,
+    decimal DiscountAmount,
+    bool IsTrustedCustomer,
+    string GuarantorName,
+    string GuarantorPhone,
+    string GuarantorNic,
+    string GuarantorAddress,
+    string? GuaranteeNotes,
+    string CollectionOption,
+    int InstallmentCount,
+    string ChargeType,
+    decimal ChargeValue,
+    decimal? CompletionDiscountPercent,
+    IReadOnlyList<DateOnly> DueDates,
+    decimal InitialPaymentAmount,
+    string InitialPaymentMethod,
+    string? PaymentReference,
+    decimal CashReceived,
+    string? IdempotencyKey = null,
+    string? ProofFileName = null,
+    string? ProofContentType = null,
+    string? ProofStorageKey = null,
+    string? GuaranteeFileName = null,
+    string? GuaranteeContentType = null,
+    string? GuaranteeStorageKey = null,
+    int? DraftId = null
+);
+
+public sealed record PosInstallmentCheckoutResponseDto(
+    PosInvoiceDto Invoice,
+    InstallmentAgreementDetailsDto Agreement,
+    CustomOrderPaymentReceiptDto InitialReceipt,
+    decimal ChangeDue,
+    bool WasDuplicate
 );
 
 public sealed record PosInvoiceItemDto(
@@ -106,7 +164,107 @@ public sealed record PosInvoiceDto(
     string? VoidReason,
     DateTimeOffset? VoidedAt,
     IReadOnlyList<PosInvoiceItemDto> Items,
-    string WhatsappShareUrl
+    string WhatsappShareUrl,
+    decimal NetBillAmount = 0m,
+    decimal RemainingBalance = 0m,
+    bool DeliveryConfirmed = true,
+    bool HasProofImage = false,
+    string? ProofFileName = null,
+    string? ProofUrl = null,
+    string PaymentPlan = "FULL",
+    int ExtraDepositCount = 0,
+    decimal ExtraDepositsPaid = 0m,
+    string? LinkedInstallmentAgreementNumber = null
+);
+
+public sealed record PosProofUploadResponseDto(
+    string FileName,
+    string ContentType,
+    string StorageKey
+);
+
+public sealed record PosDraftItemDto(
+    int ProductId,
+    string SkuCode,
+    string ItemName,
+    int Quantity,
+    decimal UnitPrice,
+    decimal? CostPrice = null
+);
+
+public sealed record PosDraftInstallmentPayloadDto(
+    bool IsTrustedCustomer,
+    string GuarantorName,
+    string GuarantorPhone,
+    string GuarantorNic,
+    string GuarantorAddress,
+    string? GuaranteeNotes,
+    string CollectionOption,
+    int InstallmentCount,
+    string ChargeType,
+    decimal ChargeValue,
+    decimal? CompletionDiscountPercent,
+    IReadOnlyList<DateOnly> DueDates,
+    decimal InitialPaymentAmount,
+    string? GuaranteeFileName = null,
+    string? GuaranteeContentType = null,
+    string? GuaranteeStorageKey = null
+);
+
+public sealed record SavePosDraftBillRequest(
+    int? CustomerId,
+    IReadOnlyList<CreatePosInvoiceItemRequest> Items,
+    string PlanType = "FULL",
+    string FullPaymentMode = "FULL",
+    decimal? CustomAdvanceAmount = null,
+    string DiscountType = "PERCENT",
+    decimal DiscountValue = 0m,
+    string PaymentMode = "CASH",
+    string? Notes = null,
+    bool SubmitForApproval = false,
+    string ApprovalType = "NONE",
+    PosDraftInstallmentPayloadDto? InstallmentPayload = null
+);
+
+public sealed record ApprovePosDraftDiscountRequest(
+    string DiscountType,
+    decimal DiscountValue,
+    string? ApprovalNotes = null
+);
+
+public sealed record ReturnPosDraftRequest(string? Notes = null);
+
+public sealed record PosDraftBillDto(
+    int DraftId,
+    string DraftNumber,
+    string DraftStatus,
+    string ApprovalType,
+    int? CustomerId,
+    string CustomerName,
+    string? CustomerPhone,
+    string PlanType,
+    string FullPaymentMode,
+    decimal? CustomAdvanceAmount,
+    string DiscountType,
+    decimal DiscountValue,
+    string PaymentMode,
+    IReadOnlyList<PosDraftItemDto> Items,
+    PosDraftInstallmentPayloadDto? InstallmentPayload,
+    decimal SubtotalAmount,
+    decimal DiscountAmount,
+    decimal NetAmount,
+    decimal? TotalCostAmount,
+    decimal? EstimatedProfitAmount,
+    decimal? ProfitMarginPercent,
+    string? Notes,
+    int? CreatedBy,
+    string CreatedByName,
+    int? ApprovedBy,
+    string? ApprovedByName,
+    DateTimeOffset? ApprovedAt,
+    string? ApprovalNotes,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt
 );
 
 public sealed record PosInvoiceHistoryResponseDto(
@@ -128,7 +286,8 @@ public sealed record TillDenominationRequest(
     int Notes1000Count,
     int Notes500Count,
     int Notes100Count,
-    int Coins50Count
+    int Coins50Count,
+    decimal CoinsAmount = 0m
 );
 
 public sealed record CloseTillDayRequest(
@@ -137,7 +296,8 @@ public sealed record CloseTillDayRequest(
     int Notes500Count,
     int Notes100Count,
     int Coins50Count,
-    string? VerifiedByName = null
+    string? VerifiedByName = null,
+    decimal CoinsAmount = 0m
 );
 
 public sealed record PosTillSummaryDto(
@@ -168,7 +328,8 @@ public sealed record PosTillSummaryDto(
     string ZReportNumber,
     string ClosedByName,
     string VerifiedByName,
-    DateTimeOffset? ClosedAt
+    DateTimeOffset? ClosedAt,
+    decimal CoinsAmount = 0m
 );
 
 public enum PosWriteError

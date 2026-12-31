@@ -1,0 +1,456 @@
+<section class="fp-page">
+  @if (!selectedDetail()) {
+    <header class="page-heading">
+      <div>
+        <h1>Full Payments</h1>
+        <p>Manage customized and non-customized full-payment &amp; advance orders, collect remaining balances, and confirm delivery.</p>
+      </div>
+      <div class="header-actions">
+        <button type="button" (click)="loadWorkspace()" [disabled]="loading()">Refresh</button>
+        @if (permissions.has('sales.view')) {
+          <a routerLink="/pos" class="link-btn">Open Retail POS</a>
+        }
+        @if (permissions.has('quotations.view')) {
+          <a routerLink="/quotations" class="link-btn">Open Custom Orders</a>
+        }
+      </div>
+    </header>
+
+    @if (errorMessage()) {
+      <div class="banner banner-danger" role="alert">{{ errorMessage() }}</div>
+    }
+
+    <!-- Row 1: Overall Summary (4 Compact Balanced Cards — Matches /installments) -->
+    <div class="kpi-grid kpi-grid-overview">
+      <button type="button" class="kpi-card" [class.selected]="activeQuickCard() === 'ALL'" (click)="applyQuickFilter('ALL')">
+        <span class="kpi-label">Total Full Payment Orders</span>
+        <strong class="kpi-value">{{ summary().totalOrders }}</strong>
+        <small>All customized &amp; non-customized orders</small>
+      </button>
+
+      <div class="kpi-card static-card">
+        <span class="kpi-label">Total Outstanding Balance</span>
+        <strong class="kpi-value money warn">{{ formatLkr(summary().totalOutstandingBalance) }}</strong>
+        <small>Total remaining across open orders</small>
+      </div>
+
+      <button type="button" class="kpi-card" [class.selected]="activeQuickCard() === 'PAID'" (click)="applyQuickFilter('PAID')">
+        <span class="kpi-label">Completed Full Payments</span>
+        <strong class="kpi-value ok">{{ summary().completedOrders }}</strong>
+        <small>Received {{ formatLkr(summary().totalPaymentsReceived) }}</small>
+      </button>
+
+      <button type="button" class="kpi-card warn-card" [class.selected]="activeQuickCard() === 'PARTIALLY_PAID'" (click)="applyQuickFilter('PARTIALLY_PAID')">
+        <span class="kpi-label">Partially Paid Orders</span>
+        <strong class="kpi-value">{{ summary().partiallyPaidOrders }}</strong>
+        <small>⅓ or custom advance paid</small>
+      </button>
+    </div>
+
+    <!-- Row 2: Customized vs Non-Customized Split (6 Compact Balanced Cards — Matches /installments) -->
+    <div class="kpi-grid kpi-grid-6">
+      <button type="button" class="kpi-card warn-card" [class.selected]="activeQuickCard() === 'OUTSTANDING_CUSTOM'" (click)="applyQuickFilter('OUTSTANDING_CUSTOM')">
+        <span class="kpi-label">Outstanding Customized Orders</span>
+        <strong class="kpi-value">{{ summary().outstandingCustomOrders }}</strong>
+        <small>Awaiting remaining balance</small>
+      </button>
+
+      <button type="button" class="kpi-card" [class.selected]="activeQuickCard() === 'COMPLETED_CUSTOM'" (click)="applyQuickFilter('COMPLETED_CUSTOM')">
+        <span class="kpi-label">Completed Customized Orders</span>
+        <strong class="kpi-value ok">{{ summary().completedCustomOrders }}</strong>
+        <small>Fully settled custom orders</small>
+      </button>
+
+      <button type="button" class="kpi-card" [class.selected]="activeQuickCard() === 'CANCELLED_CUSTOM'" (click)="applyQuickFilter('CANCELLED_CUSTOM')">
+        <span class="kpi-label">Cancelled Customized Orders</span>
+        <strong class="kpi-value">{{ summary().cancelledCustomOrders }}</strong>
+        <small>Managed in Custom Orders</small>
+      </button>
+
+      <button type="button" class="kpi-card warn-card" [class.selected]="activeQuickCard() === 'OUTSTANDING_RETAIL'" (click)="applyQuickFilter('OUTSTANDING_RETAIL')">
+        <span class="kpi-label">Outstanding Non-Customized Orders</span>
+        <strong class="kpi-value">{{ summary().outstandingRetailOrders }}</strong>
+        <small>Retail advances awaiting balance</small>
+      </button>
+
+      <button type="button" class="kpi-card" [class.selected]="activeQuickCard() === 'COMPLETED_RETAIL'" (click)="applyQuickFilter('COMPLETED_RETAIL')">
+        <span class="kpi-label">Completed Non-Customized Orders</span>
+        <strong class="kpi-value ok">{{ summary().completedRetailOrders }}</strong>
+        <small>Settled showroom POS sales</small>
+      </button>
+
+      <button type="button" class="kpi-card" [class.selected]="activeQuickCard() === 'VOIDED_REFUNDED_RETAIL'" (click)="applyQuickFilter('VOIDED_REFUNDED_RETAIL')">
+        <span class="kpi-label">Voided / Refunded Retail</span>
+        <strong class="kpi-value">{{ summary().voidedOrRefundedRetailOrders }}</strong>
+        <small>Managed in Invoice History</small>
+      </button>
+    </div>
+
+    <!-- Filter Bar + Order Cards Grid + Pagination -->
+    <div class="panel">
+      <div class="filter-bar">
+        <select [ngModel]="sourceFilter()" (ngModelChange)="sourceFilter.set($event); activeQuickCard.set(''); loadWorkspace(true)" aria-label="Order Type">
+          <option value="ALL">All Order Types</option>
+          <option value="CUSTOM_ORDER">Customized Orders</option>
+          <option value="RETAIL_ORDER">Non-Customized Orders</option>
+        </select>
+
+        <select [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); activeQuickCard.set(''); loadWorkspace(true)" aria-label="Payment Status">
+          <option value="ALL">All Statuses</option>
+          <option value="OUTSTANDING">Outstanding</option>
+          <option value="PARTIALLY_PAID">Partially Paid</option>
+          <option value="PAID">Fully Paid</option>
+          <option value="VOIDED_OR_REFUNDED">Voided / Refunded</option>
+          <option value="CANCELLED">Cancelled</option>
+        </select>
+
+        <select [ngModel]="methodFilter()" (ngModelChange)="methodFilter.set($event); loadWorkspace(true)" aria-label="Payment Method">
+          <option value="ALL">All Methods</option>
+          <option value="CASH">Cash</option>
+          <option value="CARD">Card</option>
+          <option value="BANK_TRANSFER">Bank Transfer</option>
+        </select>
+
+        <input type="date" [ngModel]="dateFrom()" (ngModelChange)="dateFrom.set($event); loadWorkspace(true)" aria-label="Date From" />
+        <input type="date" [ngModel]="dateTo()" (ngModelChange)="dateTo.set($event); loadWorkspace(true)" aria-label="Date To" />
+
+        <div class="search-box">
+          <input
+            type="search"
+            placeholder="Search customer, order #, invoice #, or item…"
+            [ngModel]="searchQuery()"
+            (ngModelChange)="searchQuery.set($event)"
+            (keyup.enter)="loadWorkspace(true)"
+            aria-label="Search full payment orders"
+          />
+          <button type="button" class="primary" (click)="loadWorkspace(true)">Search</button>
+        </div>
+      </div>
+
+      @if (loading()) {
+        <p class="empty-state">Loading full payment orders…</p>
+      } @else if (items().length === 0) {
+        <p class="empty-state">No full payment orders match the current filters.</p>
+      } @else {
+        <div class="cards-grid">
+          @for (card of items(); track card.sourceType + '-' + card.sourceId) {
+            <article class="ag-card" tabindex="0" (click)="openOrder(card)" (keyup.enter)="openOrder(card)">
+              <div class="card-top">
+                <span class="ag-no">{{ card.orderNumber }}@if (card.secondaryReference) { · {{ card.secondaryReference }} }</span>
+                <div class="badge-group">
+                  <span class="type-pill" [attr.data-type]="card.sourceType">{{ sourceLabel(card.sourceType) }}</span>
+                  <span class="status-pill" [attr.data-status]="card.paymentStatus">{{ statusLabel(card.paymentStatus) }}</span>
+                </div>
+              </div>
+
+              <h3>{{ card.customerName }}</h3>
+              <p class="plan-sub">{{ card.itemSummary || 'Showroom Furniture Order' }}</p>
+
+              <div class="progress-wrap">
+                <div class="progress-track"><div class="progress-fill" [style.width.%]="card.progressPercent"></div></div>
+                <small>{{ card.progressPercent }}% paid</small>
+              </div>
+
+              <div class="card-money-grid">
+                <div><small>Order Total</small><strong>{{ formatLkr(card.originalOrderTotal) }}</strong></div>
+                <div><small>Paid</small><strong class="paid-ok">{{ formatLkr(card.totalPaid) }}</strong></div>
+                <div><small>Remaining</small><strong [class.bal-warn]="card.remainingBalance > 0">{{ formatLkr(card.remainingBalance) }}</strong></div>
+              </div>
+
+              @if (card.remainingBalance > 0 && card.paymentStatus !== 'CANCELLED' && card.paymentStatus !== 'VOIDED') {
+                <div class="balance-strip">Awaiting remaining balance · Hold until settled ({{ card.paymentCount }} payment{{ card.paymentCount === 1 ? '' : 's' }})</div>
+              }
+
+              <div class="card-footer">
+                <small>
+                  Delivery: <strong>{{ deliveryLabel(card) }}</strong>
+                  @if (card.linkedJobTicketNo) { · {{ card.linkedJobTicketNo }} }
+                </small>
+                <span class="open-link">Open →</span>
+              </div>
+            </article>
+          }
+        </div>
+
+        <div class="pagination-bar">
+          <span>Showing {{ items().length }} of {{ totalCount() }} order(s) · Page {{ page() }} of {{ totalPages() }}</span>
+          <div class="row-actions">
+            <button type="button" (click)="changePage(page() - 1)" [disabled]="page() <= 1">Previous</button>
+            <button type="button" (click)="changePage(page() + 1)" [disabled]="page() >= totalPages()">Next</button>
+          </div>
+        </div>
+      }
+    </div>
+  } @else {
+    @if (selectedDetail(); as detail) {
+      <div class="panel detail-panel">
+        <div class="detail-head">
+          <div>
+            <p class="eyebrow">{{ sourceLabel(detail.sourceType) | uppercase }} FULL PAYMENT · {{ detail.orderNumber }}</p>
+            <h2>{{ detail.customerName }} · {{ detail.orderNumber }}</h2>
+          </div>
+          <div class="header-actions">
+            @if (detail.sourceType === 'CUSTOM_ORDER' && permissions.has('quotations.view')) {
+              <a class="link-btn" routerLink="/quotations">Custom Orders</a>
+            } @else if (detail.sourceType === 'RETAIL_ORDER' && permissions.has('sales.view')) {
+              <a class="link-btn" routerLink="/pos/invoices">Retail Invoices</a>
+            }
+            @if (canConfirmDelivery()) {
+              <button type="button" class="primary" (click)="confirmDelivery()" [disabled]="delivering()">
+                {{ delivering() ? 'Confirming…' : 'Confirm Delivery / Collection' }}
+              </button>
+            }
+            <button type="button" (click)="printPage()">Print Summary</button>
+            <button type="button" (click)="closeDetail()">← Back</button>
+          </div>
+        </div>
+
+        <div class="status-strip">
+          <span class="type-pill" [attr.data-type]="detail.sourceType">{{ sourceLabel(detail.sourceType) }}</span>
+          <span class="status-pill" [attr.data-status]="detail.paymentStatus">{{ statusLabel(detail.paymentStatus) }}</span>
+          <span class="type-pill">Order: {{ detail.orderStatus.replaceAll('_', ' ') }}</span>
+          <span class="type-pill">Delivery: {{ deliveryLabel(detail) }}</span>
+          @if (detail.linkedJobTicketNo) {
+            <span class="type-pill">Workshop: {{ detail.linkedJobTicketNo }} ({{ detail.productionStage?.replaceAll('_', ' ') || 'Active' }})</span>
+          }
+        </div>
+
+        @if (successMessage()) {
+          <div class="banner banner-success" role="status">{{ successMessage() }}</div>
+        }
+        @if (errorMessage()) {
+          <div class="banner banner-danger" role="alert">{{ errorMessage() }}</div>
+        }
+
+        <div class="info-grid">
+          <div><small>Order Total</small><strong>{{ formatLkr(detail.originalOrderTotal) }}</strong></div>
+          <div><small>Initial Advance / Paid</small><strong class="paid-ok">{{ formatLkr(detail.initialAdvanceAmount) }}</strong></div>
+          <div><small>Total Paid ({{ detail.progressPercent }}%)</small><strong class="paid-ok">{{ formatLkr(detail.totalPaid) }}</strong></div>
+          <div><small>Remaining Balance</small><strong [class.bal-warn]="detail.remainingBalance > 0">{{ formatLkr(detail.remainingBalance) }}</strong></div>
+          <div><small>Phone / WhatsApp</small><strong>{{ detail.customerWhatsapp || detail.customerPhone || 'Walk-in' }}</strong></div>
+          <div><small>Order Date</small><strong>{{ detail.orderDate | date:'dd MMM yyyy, HH:mm' }}</strong></div>
+          @if (detail.secondaryReference) {
+            <div><small>Reference</small><strong>{{ detail.secondaryReference }}</strong></div>
+          }
+          @if (detail.deliveryConfirmedAt) {
+            <div><small>Delivered / Collected At</small><strong>{{ detail.deliveryConfirmedAt | date:'dd MMM yyyy, HH:mm' }}</strong></div>
+          }
+        </div>
+
+        <!-- Record Remaining Payment (Right below summary — matches /installments) -->
+        @if (canCollect()) {
+          <div class="section-block record-box">
+            <div class="section-head-row">
+              <h3>Record Remaining Payment</h3>
+              <div class="header-actions">
+                <button type="button" class="primary" (click)="fillFullSettlement()">
+                  Full Settlement ({{ formatLkr(detail.remainingBalance) }})
+                </button>
+              </div>
+            </div>
+
+            @if (payError()) {
+              <div class="banner banner-danger" role="alert">{{ payError() }}</div>
+            }
+
+            <div class="grid-3">
+              <label class="field">
+                <span>Amount to Apply (LKR) *</span>
+                <input
+                  type="number"
+                  min="0.01"
+                  [max]="detail.remainingBalance"
+                  step="0.01"
+                  [ngModel]="payAmount()"
+                  (ngModelChange)="onPayAmountChange(+$event)"
+                />
+              </label>
+
+              <label class="field">
+                <span>Payment Method *</span>
+                <select [ngModel]="payMethod()" (ngModelChange)="onMethodChange($event)">
+                  <option value="CASH">Cash (No upload)</option>
+                  <option value="CARD">Card (Optional terminal slip)</option>
+                  <option value="BANK_TRANSFER">Bank Transfer (Receipt required)</option>
+                </select>
+              </label>
+
+              @if (payMethod() === 'CASH') {
+                <label class="field">
+                  <span>Cash Received (LKR) *</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    [ngModel]="payCashReceived()"
+                    (ngModelChange)="payCashReceived.set(+$event)"
+                  />
+                </label>
+              } @else {
+                <label class="field">
+                  <span>{{ payMethod() === 'CARD' ? 'Card Terminal Reference *' : 'Bank Transfer Reference *' }}</span>
+                  <input
+                    type="text"
+                    maxlength="50"
+                    [ngModel]="payReference()"
+                    (ngModelChange)="payReference.set($event)"
+                    placeholder="Enter approval / slip reference"
+                  />
+                </label>
+              }
+            </div>
+
+            @if (payMethod() !== 'CASH') {
+              <label class="field">
+                <span>{{ payMethod() === 'BANK_TRANSFER' ? 'Upload Bank Payment Receipt * (Required · PNG/JPG/WEBP max 5 MB)' : 'Upload Card Terminal Receipt (Optional · PNG/JPG/WEBP max 5 MB)' }}</span>
+                <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onProofSelected($event)" />
+              </label>
+            }
+
+            <div class="preview-box">
+              <p class="eyebrow">PAYMENT BALANCE PREVIEW</p>
+              <p class="hint">
+                Paying <strong>{{ formatLkr(payAmount()) }}</strong>
+                → New Total Paid: <strong class="paid-ok">{{ formatLkr(previewNewTotalPaid()) }}</strong>
+                → New Remaining: <strong>{{ formatLkr(previewNewRemaining()) }}</strong>
+                @if (payMethod() === 'CASH') { · Change Due: <strong>{{ formatLkr(changeDue()) }}</strong> }
+                @if (previewNewRemaining() === 0 && payAmount() > 0) {
+                  <span class="status-pill" data-status="PAID">Settles Order</span>
+                }
+              </p>
+            </div>
+
+            <label class="confirm-check">
+              <input type="checkbox" [ngModel]="payConfirmed()" (ngModelChange)="payConfirmed.set($event)" />
+              <span>I confirm Wimalasiri Furniture has received <strong>{{ formatLkr(payAmount()) }}</strong> via <strong>{{ payMethod() === 'BANK_TRANSFER' ? 'Bank Transfer' : payMethod() === 'CARD' ? 'Card' : 'Cash' }}</strong>.</span>
+            </label>
+
+            <div class="form-actions">
+              <button type="button" (click)="resetPaymentForm(detail.remainingBalance)" [disabled]="submitting()">Reset</button>
+              <button type="button" class="primary" (click)="submitPayment()" [disabled]="submitting() || !payConfirmed() || payAmount() <= 0 || payAmount() > detail.remainingBalance || (payMethod() === 'BANK_TRANSFER' && !payProofFile())">
+                {{ submitting() ? 'Recording Payment…' : 'Confirm Payment & Issue Receipt' }}
+              </button>
+            </div>
+          </div>
+        } @else if (detail.paymentRestrictionReason) {
+          <div class="banner banner-info">{{ detail.paymentRestrictionReason }}</div>
+        }
+
+        <!-- Ordered Furniture Items -->
+        <div class="section-block">
+          <h3>Ordered Furniture</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Item / Description</th>
+                  <th>SKU / Spec</th>
+                  <th>Qty</th>
+                  <th>Unit Price</th>
+                  <th>Subtotal</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (line of detail.items; track $index) {
+                  <tr>
+                    <td><strong>{{ line.itemName }}</strong></td>
+                    <td>{{ line.skuOrSpec || '—' }}</td>
+                    <td>{{ line.quantity }}</td>
+                    <td>{{ formatLkr(line.unitPrice) }}</td>
+                    <td><strong>{{ formatLkr(line.subtotal) }}</strong></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Payment History & Receipts -->
+        <div class="section-block">
+          <h3>Payment History &amp; Receipts ({{ detail.payments.length }})</h3>
+          @if (detail.payments.length === 0) {
+            <p class="empty-state">No payments recorded yet.</p>
+          } @else {
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Receipt #</th>
+                    <th>Amount</th>
+                    <th>Method</th>
+                    <th>Type</th>
+                    <th>Date</th>
+                    <th>Recorded By</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (p of detail.payments; track p.receiptNumber + '-' + p.depositId) {
+                    <tr>
+                      <td><strong class="ord-no">{{ p.receiptNumber }}</strong></td>
+                      <td class="paid-ok"><strong>{{ formatLkr(p.amountPaid) }}</strong></td>
+                      <td>{{ p.paymentMethodLabel }}</td>
+                      <td>{{ paymentTypeLabel(p.paymentType) }}</td>
+                      <td>{{ p.paymentDate | date:'short' }}</td>
+                      <td>{{ p.recordedByName }}</td>
+                      <td class="row-actions">
+                        <button type="button" (click)="activeReceipt.set(p)">Receipt</button>
+                        @if (p.hasProofImage && p.proofUrl) {
+                          <a class="link-btn small" [href]="p.proofUrl" target="_blank" rel="noopener noreferrer">Proof ↗</a>
+                        }
+                        @if (p.whatsappShareUrl) {
+                          <a [href]="p.whatsappShareUrl" target="_blank" rel="noopener" class="link-btn small whatsapp"
+                             (click)="p.depositId > 0 && retryWhatsApp(p.depositId, true)">WhatsApp</a>
+                        } @else if (p.depositId > 0 && permissions.has('full_payments.create')) {
+                          <button type="button" (click)="retryWhatsApp(p.depositId, false)">Retry WA</button>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+      </div>
+    }
+  }
+
+  <!-- Receipt Modal -->
+  @if (activeReceipt(); as r) {
+    <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Payment Receipt">
+      <div class="modal-card wide">
+        <div class="detail-head">
+          <div>
+            <p class="eyebrow">WIMALASIRI FURNITURE · WOODFLOW RECEIPT</p>
+            <h3>Receipt {{ r.receiptNumber }}</h3>
+          </div>
+          <div class="header-actions">
+            <button type="button" (click)="printPage()">Print</button>
+            <button type="button" class="primary" (click)="activeReceipt.set(null)">Close</button>
+          </div>
+        </div>
+        <div class="info-grid">
+          <div><small>Order / Invoice</small><strong>{{ selectedDetail()?.orderNumber }}</strong></div>
+          <div><small>Customer</small><strong>{{ selectedDetail()?.customerName }}</strong></div>
+          <div><small>Amount Paid</small><strong class="paid-ok">{{ formatLkr(r.amountPaid) }}</strong></div>
+          <div><small>Order Total Paid</small><strong>{{ formatLkr(selectedDetail()?.totalPaid || 0) }}</strong></div>
+          <div><small>Remaining Balance</small><strong>{{ formatLkr(selectedDetail()?.remainingBalance || 0) }}</strong></div>
+          <div><small>Payment Method</small><strong>{{ r.paymentMethodLabel }}</strong></div>
+          <div><small>Date &amp; Time</small><strong>{{ r.paymentDate | date:'medium' }}</strong></div>
+          <div><small>Recorded By</small><strong>{{ r.recordedByName }}</strong></div>
+          <div><small>WhatsApp Status</small><strong>{{ r.whatsappStatus }}</strong></div>
+        </div>
+        <div class="form-actions">
+          @if (r.whatsappShareUrl) {
+            <a [href]="r.whatsappShareUrl" target="_blank" rel="noopener" class="link-btn whatsapp"
+               (click)="r.depositId > 0 && retryWhatsApp(r.depositId, true)">Send WhatsApp Confirmation</a>
+          }
+          @if (r.depositId > 0 && permissions.has('full_payments.create')) {
+            <button type="button" (click)="retryWhatsApp(r.depositId, false)">Retry WhatsApp</button>
+          }
+        </div>
+      </div>
+    </div>
+  }
+</section>

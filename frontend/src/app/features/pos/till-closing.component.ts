@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, WritableSignal, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
@@ -44,6 +44,7 @@ export class TillClosingComponent {
   readonly notes500 = signal<number>(0);
   readonly notes100 = signal<number>(0);
   readonly coins50 = signal<number>(0);
+  readonly coinsAmount = signal<number>(0);
 
   readonly loading = signal<boolean>(false);
   readonly submitting = signal<boolean>(false);
@@ -79,14 +80,18 @@ export class TillClosingComponent {
 
   readonly countedCash = computed(
     () =>
-      this.notes5000() * 5000 +
-      this.notes1000() * 1000 +
-      this.notes500() * 500 +
-      this.notes100() * 100 +
-      this.coins50() * 50,
+      Math.round(
+        (this.notes5000() * 5000 +
+          this.notes1000() * 1000 +
+          this.notes500() * 500 +
+          this.notes100() * 100 +
+          this.coins50() * 50 +
+          this.coinsAmount()) *
+          100,
+      ) / 100,
   );
-  readonly variance = computed(() => this.countedCash() - this.expectedCash());
-  readonly safeDepositCash = computed(() => Math.max(0, this.countedCash() - this.openingFloat()));
+  readonly variance = computed(() => Math.round((this.countedCash() - this.expectedCash()) * 100) / 100);
+  readonly safeDepositCash = computed(() => Math.max(0, Math.round((this.countedCash() - this.openingFloat()) * 100) / 100));
 
   constructor() {
     this.permissions.refresh().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ error: () => {} });
@@ -113,6 +118,7 @@ export class TillClosingComponent {
           this.notes500.set(res.notes500Count);
           this.notes100.set(res.notes100Count);
           this.coins50.set(res.coins50Count);
+          this.coinsAmount.set(res.coinsAmount ?? 0);
         },
         error: err => {
           this.errorMessage.set(
@@ -122,18 +128,37 @@ export class TillClosingComponent {
       });
   }
 
+  setNoteCount(target: WritableSignal<number>, raw: unknown): void {
+    const parsed = Math.max(0, Math.floor(Number(raw) || 0));
+    target.set(parsed);
+    this.onDenomChange();
+  }
+
+  setCoinsAmount(raw: unknown): void {
+    const parsed = Math.max(0, Math.round((Number(raw) || 0) * 100) / 100);
+    this.coinsAmount.set(parsed);
+    this.onDenomChange();
+  }
+
   onDenomChange(): void {
     if (this.isClosed()) return;
+    this.errorMessage.set('');
     this.posService
       .updateTillCount({
-        notes5000Count: Math.max(0, this.notes5000()),
-        notes1000Count: Math.max(0, this.notes1000()),
-        notes500Count: Math.max(0, this.notes500()),
-        notes100Count: Math.max(0, this.notes100()),
-        coins50Count: Math.max(0, this.coins50()),
+        notes5000Count: Math.max(0, Math.floor(this.notes5000())),
+        notes1000Count: Math.max(0, Math.floor(this.notes1000())),
+        notes500Count: Math.max(0, Math.floor(this.notes500())),
+        notes100Count: Math.max(0, Math.floor(this.notes100())),
+        coins50Count: Math.max(0, Math.floor(this.coins50())),
+        coinsAmount: Math.max(0, Math.round(this.coinsAmount() * 100) / 100),
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: res => this.summary.set(res), error: () => {} });
+      .subscribe({
+        next: res => this.summary.set(res),
+        error: err => {
+          this.errorMessage.set(err?.error?.message || 'Unable to save physical till cash count.');
+        },
+      });
   }
 
   confirmCloseDay(): void {
@@ -143,11 +168,12 @@ export class TillClosingComponent {
 
     this.posService
       .closeTillDay({
-        notes5000Count: Math.max(0, this.notes5000()),
-        notes1000Count: Math.max(0, this.notes1000()),
-        notes500Count: Math.max(0, this.notes500()),
-        notes100Count: Math.max(0, this.notes100()),
-        coins50Count: Math.max(0, this.coins50()),
+        notes5000Count: Math.max(0, Math.floor(this.notes5000())),
+        notes1000Count: Math.max(0, Math.floor(this.notes1000())),
+        notes500Count: Math.max(0, Math.floor(this.notes500())),
+        notes100Count: Math.max(0, Math.floor(this.notes100())),
+        coins50Count: Math.max(0, Math.floor(this.coins50())),
+        coinsAmount: Math.max(0, Math.round(this.coinsAmount() * 100) / 100),
         verifiedByName: 'Wimalasiri (Owner)',
       })
       .pipe(

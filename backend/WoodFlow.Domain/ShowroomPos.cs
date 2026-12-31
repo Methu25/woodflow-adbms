@@ -32,7 +32,8 @@ public sealed record ShowroomPosProduct(
     int CurrentStock,
     int MinReorderLevel,
     string ImageKey,
-    bool IsActive
+    bool IsActive,
+    decimal? CostPrice = null
 );
 
 public sealed record PosCustomerSummary(
@@ -80,7 +81,53 @@ public sealed record ShowroomInvoiceRecord(
     DateTimeOffset InvoiceDate,
     string? VoidReason,
     DateTimeOffset? VoidedAt,
-    IReadOnlyList<ShowroomInvoiceLine> Items
+    IReadOnlyList<ShowroomInvoiceLine> Items,
+    bool DeliveryConfirmed = true,
+    string? ProofFileName = null,
+    string? ProofContentType = null,
+    string? ProofStorageKey = null,
+    string PaymentPlan = "FULL",
+    int ExtraDepositCount = 0,
+    decimal ExtraDepositsPaid = 0m,
+    string? LinkedInstallmentAgreementNumber = null
+);
+
+public sealed record PosDraftItemRecord(
+    int ProductId,
+    string SkuCode,
+    string ItemName,
+    int Quantity,
+    decimal UnitPrice
+);
+
+public sealed record PosDraftBillRecord(
+    int DraftId,
+    string DraftNumber,
+    string DraftStatus,
+    string ApprovalType,
+    int? CustomerId,
+    string? CustomerName,
+    string? CustomerPhone,
+    string PlanType,
+    string FullPaymentMode,
+    decimal? CustomAdvanceAmount,
+    string DiscountType,
+    decimal DiscountValue,
+    string PaymentMode,
+    string ItemsJson,
+    string? InstallmentJson,
+    string? Notes,
+    int? CreatedBy,
+    string CreatedByName,
+    int? UpdatedBy,
+    string? UpdatedByName,
+    int? ApprovedBy,
+    string? ApprovedByName,
+    DateTimeOffset? ApprovedAt,
+    string? ApprovalNotes,
+    int? ConvertedInvoiceId,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt
 );
 
 public sealed record PosActiveOrderSummary(
@@ -118,5 +165,6 @@ public sealed record PosTillSessionRecord(
     string? ZReportNumber,
     string? ClosedByName,
     string? VerifiedByName,
-    DateTimeOffset? ClosedAt
+    DateTimeOffset? ClosedAt,
+    decimal CoinsAmount = 0m
 );

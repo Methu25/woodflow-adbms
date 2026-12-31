@@ -164,6 +164,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/installments/installments.component').then(m => m.InstallmentsComponent),
       },
       {
+        path: 'full-payments',
+        canActivate: [permissionGuard], data: { permission: 'full_payments.view' },
+        title: 'Full Payments | WoodFlow',
+        loadComponent: () => import('./features/full-payments/full-payments.component').then(m => m.FullPaymentsComponent),
+      },
+      {
         path: 'pos',
         canActivate: [permissionGuard], data: { permission: 'sales.view' },
         title: 'Counter POS / Billing | WoodFlow',

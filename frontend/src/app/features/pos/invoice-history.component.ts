@@ -98,7 +98,9 @@ export class InvoiceHistoryComponent {
     const ids = this.selectedVoidItemIds();
     const chosen = inv.items.filter(i => ids.includes(i.itemId));
     if (chosen.length === 0) return 0;
-    if (chosen.length === inv.items.length) return inv.totalAmount;
+    if ((inv.extraDepositsPaid ?? 0) > 0 || chosen.length === inv.items.length) {
+      return Math.round((inv.totalAmount + (inv.extraDepositsPaid ?? 0)) * 100) / 100;
+    }
     const ratio = inv.subtotalAmount > 0 ? chosen.reduce((s, i) => s + i.subtotal, 0) / inv.subtotalAmount : 1;
     return Math.round(inv.totalAmount * ratio * 100) / 100;
   });
@@ -117,7 +119,12 @@ export class InvoiceHistoryComponent {
 
   hasRefundableItems(inv: PosInvoice | null): boolean {
     if (!inv || inv.invoiceStatus === 'VOIDED') return false;
+    if (inv.linkedInstallmentAgreementNumber) return false;
     return inv.items.some(i => !i.isRefunded);
+  }
+
+  cumulativePaid(inv: PosInvoice): number {
+    return Math.round((inv.totalAmount + (inv.extraDepositsPaid ?? 0)) * 100) / 100;
   }
 
   goToPage(page: number): void {
@@ -195,6 +202,8 @@ export class InvoiceHistoryComponent {
   }
 
   toggleVoidItemSelection(itemId: number): void {
+    const inv = this.selectedInvoice();
+    if (inv && (inv.extraDepositCount ?? 0) > 0) return;
     this.selectedVoidItemIds.update(ids =>
       ids.includes(itemId) ? ids.filter(x => x !== itemId) : [...ids, itemId],
     );

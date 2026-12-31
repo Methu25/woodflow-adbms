@@ -237,12 +237,28 @@
         <div class="det-pay-box">
           <p class="det-pay-sub">
             Payment: {{ sel.paymentModeLabel }} ({{ formatWhole(sel.cashReceived) }} · Change {{ formatWhole(sel.changeDue) }})
+            @if (sel.hasProofImage && sel.proofUrl) {
+              · <a [href]="sel.proofUrl" target="_blank" rel="noopener" style="color: #075b91; font-weight: 700;">Proof ↗</a>
+            }
           </p>
           <div class="det-net-row">
-            <span>Net Total Paid</span>
+            <span>{{ (sel.extraDepositCount ?? 0) > 0 ? 'Initial Advance Paid' : 'Net Total Paid' }}</span>
             <strong>{{ formatWhole(sel.totalAmount) }}</strong>
           </div>
+          @if ((sel.extraDepositCount ?? 0) > 0) {
+            <div class="det-net-row" style="margin-top: 4px; font-size: 12px;">
+              <span>Cumulative Paid (+{{ sel.extraDepositCount }} Full Payments receipt{{ sel.extraDepositCount === 1 ? '' : 's' }})</span>
+              <strong style="color: #15803d;">{{ formatCurrency(cumulativePaid(sel)) }}</strong>
+            </div>
+          }
         </div>
+
+        @if (sel.linkedInstallmentAgreementNumber) {
+          <div class="dlg-card" style="background: #eff6ff; border-color: #93c5fd;">
+            <p class="dlg-section-title" style="color: #1e40af; font-size: 12px;">Active Installment Plan: {{ sel.linkedInstallmentAgreementNumber }}</p>
+            <p class="dlg-sub" style="color: #1e3a8a;">Direct void/refund is blocked while an installment agreement is active. Cancel it in <a routerLink="/installments" style="color: #075b91; font-weight: 700;">Installment Payments</a> first.</p>
+          </div>
+        }
 
         <button type="button" class="btn-reprint" (click)="showReprintDialog.set(true)">
           🖨 Reprint Invoice
@@ -263,6 +279,9 @@
             <p class="void-inline-title">⚠ Confirm Void / Refund</p>
             <p class="void-inline-sub">
               Owner authorization required to void invoice #{{ sel.invoiceNumber }} and restore {{ selectedUnitsCount() }} unit(s) to stock.
+              @if ((sel.extraDepositCount ?? 0) > 0) {
+                Full void refunds cumulative Rs. {{ cumulativePaid(sel) | number:'1.2-2' }}.
+              }
             </p>
 
             <label>Owner Security PIN</label>
@@ -392,13 +411,18 @@
       </div>
 
       <div class="dlg-card" style="background: #f1f5f9;">
-        <p class="dlg-section-title" style="font-size: 12px;">Step 1 — Selected Items to Void / Return</p>
+        <p class="dlg-section-title" style="font-size: 12px;">
+          Step 1 — Selected Items to Void / Return
+          @if ((vInv.extraDepositCount ?? 0) > 0) {
+            <span style="color: #b45309;">(Full Void Only — extra Full Payments receipts exist)</span>
+          }
+        </p>
         @for (line of vInv.items; track line.itemId) {
           <label class="item-check-row" [style.opacity]="line.isRefunded ? '0.55' : '1'">
             <span>
               <input
                 type="checkbox"
-                [disabled]="line.isRefunded"
+                [disabled]="line.isRefunded || (vInv.extraDepositCount ?? 0) > 0"
                 [checked]="selectedVoidItemIds().includes(line.itemId)"
                 (change)="toggleVoidItemSelection(line.itemId)"
               />

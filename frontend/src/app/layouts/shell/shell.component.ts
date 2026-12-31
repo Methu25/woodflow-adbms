@@ -32,7 +32,7 @@ import { PermissionsService } from '../../core/auth/permissions.service';
             } @else if (item.icon === 'installments' && permissions.has('installments.view')) {
               <a routerLink="/installments" routerLinkActive="active" ariaCurrentWhenActive="page"><img src="/assets/navigation/finance.svg" alt="" />{{ item.label }}</a>
             } @else if (item.icon === 'full_payments' && permissions.has('full_payments.view')) {
-              <button class="menu-item" type="button" disabled title="Full Payments — to be implemented by Member 1"><img src="/assets/navigation/sales.svg" alt="" />{{ item.label }}</button>
+              <a routerLink="/full-payments" routerLinkActive="active" ariaCurrentWhenActive="page"><img src="/assets/navigation/sales.svg" alt="" />{{ item.label }}</a>
             } @else if (item.icon === 'installments' || item.icon === 'full_payments') {
               <!-- Hidden when user lacks view permission -->
             } @else if (item.icon === 'finance') {

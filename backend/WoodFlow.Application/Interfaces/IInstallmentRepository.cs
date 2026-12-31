@@ -19,4 +19,33 @@ public interface IInstallmentRepository
     Task<InstallmentAgreementDetailsDto?> GetByQuotationIdAsync(int quotationId, CancellationToken ct);
     Task<InstallmentAgreementDetailsDto?> GetByAgreementIdAsync(int agreementId, CancellationToken ct);
     Task<GuaranteeDocumentRecord?> GetGuaranteeDocumentAsync(int agreementId, CancellationToken ct);
+    Task<UniversalInstallmentWorkspaceDto> GetUniversalWorkspaceAsync(
+        bool includeCustom,
+        bool includeRetail,
+        string? sourceType,
+        string? status,
+        int? planCount,
+        string? search,
+        CancellationToken ct);
+    Task<CustomOrderPaymentResult<InstallmentAgreementDetailsDto>> EditAgreementAsync(
+        int agreementId,
+        int actorId,
+        bool isOwner,
+        EditInstallmentAgreementCommand command,
+        CancellationToken ct);
+    Task<CustomOrderPaymentResult<InstallmentAgreementDetailsDto>> CancelAgreementAsync(
+        int agreementId,
+        int actorId,
+        string actorName,
+        string cancellationReason,
+        CancellationToken ct);
+    Task<CustomOrderPaymentResult<InstallmentAgreementDetailsDto>> ConfirmDeliveryAsync(
+        int agreementId,
+        int actorId,
+        CancellationToken ct);
+    Task<CustomOrderPaymentResult<InstallmentPaymentConfirmationDto>> RegisterRetailAgreementAsync(
+        int actorId,
+        string actorName,
+        RegisterRetailInstallmentCommand command,
+        CancellationToken ct);
 }

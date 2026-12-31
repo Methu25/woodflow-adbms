@@ -183,6 +183,11 @@ public sealed class QuotationRepository(Database database) : IQuotationRepositor
                 ? new(created)
                 : new(Error: QuotationWriteError.NotFound, ErrorCode: "QUOTATION_NOT_FOUND", Message: "Created quotation could not be reloaded.");
         }
+        catch (CustomerPhoneConflictException ex)
+        {
+            await tx.RollbackAsync(ct);
+            return new(Error: QuotationWriteError.DuplicatePhone, ErrorCode: "DUPLICATE_PHONE", Message: ex.Message);
+        }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation)
         {
             await tx.RollbackAsync(ct);
@@ -250,6 +255,11 @@ public sealed class QuotationRepository(Database database) : IQuotationRepositor
             return updated is not null
                 ? new(updated)
                 : new(Error: QuotationWriteError.NotFound, ErrorCode: "QUOTATION_NOT_FOUND", Message: "Updated quotation could not be reloaded.");
+        }
+        catch (CustomerPhoneConflictException ex)
+        {
+            await tx.RollbackAsync(ct);
+            return new(Error: QuotationWriteError.DuplicatePhone, ErrorCode: "DUPLICATE_PHONE", Message: ex.Message);
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation)
         {
@@ -485,28 +495,65 @@ public sealed class QuotationRepository(Database database) : IQuotationRepositor
         }
     }
 
+    private sealed class CustomerPhoneConflictException(string message) : Exception(message);
+
     private static async Task<int> UpsertCustomerAsync(
         NpgsqlConnection conn,
         NpgsqlTransaction tx,
         CustomQuotationWriteModel model,
         CancellationToken ct)
     {
-        const string sql = """
+        const string findSql = """
+            SELECT customer_id, full_name
+            FROM public.customers
+            WHERE phone_number = @phone
+            FOR UPDATE;
+            """;
+
+        await using (var findCmd = new NpgsqlCommand(findSql, conn, tx))
+        {
+            findCmd.Parameters.Add("phone", NpgsqlDbType.Varchar).Value = model.PrimaryPhone;
+            await using var r = await findCmd.ExecuteReaderAsync(ct);
+            if (await r.ReadAsync(ct))
+            {
+                var existingId = r.GetInt32(0);
+                var existingName = r.GetString(1).Trim();
+                await r.CloseAsync();
+
+                if (!string.Equals(existingName, model.CustomerName.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new CustomerPhoneConflictException(
+                        $"Phone number '{model.PrimaryPhone}' is already registered to customer '{existingName}'. " +
+                        $"Please enter a different phone number for '{model.CustomerName.Trim()}' so '{existingName}'s existing orders are not overwritten.");
+                }
+
+                const string fillSql = """
+                    UPDATE public.customers
+                    SET whatsapp_number = COALESCE(NULLIF(BTRIM(@whatsapp), ''), whatsapp_number),
+                        delivery_address = COALESCE(NULLIF(BTRIM(@address), ''), delivery_address)
+                    WHERE customer_id = @id;
+                    """;
+                await using var fillCmd = new NpgsqlCommand(fillSql, conn, tx);
+                fillCmd.Parameters.Add("whatsapp", NpgsqlDbType.Varchar).Value = (object?)model.WhatsappNumber ?? DBNull.Value;
+                fillCmd.Parameters.Add("address", NpgsqlDbType.Text).Value = (object?)model.DeliveryAddress ?? DBNull.Value;
+                fillCmd.Parameters.Add("id", NpgsqlDbType.Integer).Value = existingId;
+                await fillCmd.ExecuteNonQueryAsync(ct);
+                return existingId;
+            }
+        }
+
+        const string insertSql = """
             INSERT INTO public.customers (full_name, phone_number, whatsapp_number, delivery_address)
             VALUES (@name, @phone, @whatsapp, @address)
-            ON CONFLICT (phone_number) DO UPDATE
-            SET full_name = EXCLUDED.full_name,
-                whatsapp_number = COALESCE(NULLIF(EXCLUDED.whatsapp_number, ''), customers.whatsapp_number),
-                delivery_address = COALESCE(NULLIF(EXCLUDED.delivery_address, ''), customers.delivery_address)
             RETURNING customer_id;
             """;
 
-        await using var cmd = new NpgsqlCommand(sql, conn, tx);
-        cmd.Parameters.Add("name", NpgsqlDbType.Varchar).Value = model.CustomerName;
-        cmd.Parameters.Add("phone", NpgsqlDbType.Varchar).Value = model.PrimaryPhone;
-        cmd.Parameters.Add("whatsapp", NpgsqlDbType.Varchar).Value = (object?)model.WhatsappNumber ?? DBNull.Value;
-        cmd.Parameters.Add("address", NpgsqlDbType.Text).Value = (object?)model.DeliveryAddress ?? DBNull.Value;
-        return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+        await using var insertCmd = new NpgsqlCommand(insertSql, conn, tx);
+        insertCmd.Parameters.Add("name", NpgsqlDbType.Varchar).Value = model.CustomerName.Trim();
+        insertCmd.Parameters.Add("phone", NpgsqlDbType.Varchar).Value = model.PrimaryPhone;
+        insertCmd.Parameters.Add("whatsapp", NpgsqlDbType.Varchar).Value = (object?)model.WhatsappNumber ?? DBNull.Value;
+        insertCmd.Parameters.Add("address", NpgsqlDbType.Text).Value = (object?)model.DeliveryAddress ?? DBNull.Value;
+        return Convert.ToInt32(await insertCmd.ExecuteScalarAsync(ct));
     }
 
     private static void BindWriteParameters(NpgsqlCommand cmd, int actorId, int customerId, CustomQuotationWriteModel model)

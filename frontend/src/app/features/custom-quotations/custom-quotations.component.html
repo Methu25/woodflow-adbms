@@ -946,8 +946,8 @@
         } @else {
           <!-- PAY BY INSTALLMENTS FLOW (CUSTOM ORDERS ONLY) -->
           @if (!isOwner()) {
-            <div class="banner banner-info">
-              <strong>Owner Approval Required:</strong> Installment agreements are available only to Owner-approved trusted customers with a guarantor. Please ask the Owner to approve this installment agreement.
+            <div class="banner banner-error">
+              <strong>Owner Authorization Required:</strong> Installment agreements can only be approved by the <strong>Owner</strong> for trusted customers with a guarantor. Please ask the Owner to approve this agreement, or switch back to <strong>Pay in Full / Standard ⅓ Advance</strong>.
             </div>
           }
 
@@ -958,7 +958,7 @@
             <div><small>Additional Installment Charge</small><strong class="pay-highlight">+{{ formatLkr(instAdditionalChargeAmount()) }}</strong></div>
             <div><small>Final Installment Total</small><strong>{{ formatLkr(instFinalTotal()) }}</strong></div>
             <div><small>Min. Initial Payment ({{ instMinInitialPercent() }}%)</small><strong class="pay-highlight">{{ formatLkr(instMinInitialAmount()) }}</strong></div>
-            <div><small>Approving Owner</small><strong>{{ auth.user()?.fullName }}</strong></div>
+            <div><small>Approving Owner</small><strong>{{ isOwner() ? auth.user()?.fullName : 'Owner Approval Required' }}</strong></div>
             <div><small>Approval Date</small><strong>{{ paymentNowLabel() }}</strong></div>
           </div>
 

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using WoodFlow.Api.Security;
 using WoodFlow.Application.DTOs;
 using WoodFlow.Application.Interfaces;
 using WoodFlow.Application.Services;
@@ -12,6 +13,7 @@ namespace WoodFlow.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class CustomOrderInstallmentsController(
     CustomOrderInstallmentService service,
+    PermissionService permissionService,
     IConfiguration configuration) : ControllerBase
 {
     private const long MaxFileBytes = 5 * 1024 * 1024;
@@ -22,10 +24,115 @@ public sealed class CustomOrderInstallmentsController(
         ["image/webp"] = ".webp"
     };
 
-    [Authorize(Policy = "quotations.view")]
+    [Authorize(Policy = "BusinessAccess")]
     [HttpGet("api/installments/policy")]
     public async Task<IActionResult> GetPolicy(CancellationToken ct) =>
         Ok(await service.GetPolicyAsync(ct));
+
+    [Authorize(Policy = "installments.view")]
+    [HttpGet("api/installments/workspace")]
+    public async Task<IActionResult> GetUniversalWorkspace(
+        [FromQuery] string? sourceType = null,
+        [FromQuery] string? status = null,
+        [FromQuery] int? planCount = null,
+        [FromQuery] string? search = null,
+        CancellationToken ct = default)
+    {
+        if (ActorId is not int actorId) return Forbid();
+        var workspace = await service.GetUniversalWorkspaceAsync(
+            includeCustom: true, includeRetail: true, sourceType, status, planCount, search, ct);
+        return Ok(workspace);
+    }
+
+    [Authorize(Policy = "installments.view")]
+    [HttpGet("api/installments/{agreementId:int:min(1)}")]
+    public async Task<IActionResult> GetUniversalAgreement(int agreementId, CancellationToken ct)
+    {
+        if (ActorId is not int) return Forbid();
+        var agreement = await service.GetByAgreementIdAsync(agreementId, ct);
+        if (agreement is null) return NotFound(new { message = "Installment agreement not found." });
+        return Ok(agreement);
+    }
+
+    [Authorize(Policy = "installments.create")]
+    [HttpPost("api/installments/{agreementId:int:min(1)}/preview-allocation")]
+    public async Task<IActionResult> PreviewAllocation(
+        int agreementId,
+        [FromQuery] decimal amountPaid,
+        CancellationToken ct)
+    {
+        if (ActorId is not int) return Forbid();
+        var result = await service.PreviewAllocationAsync(agreementId, amountPaid, ct);
+        return result.Error == CustomOrderPaymentError.None ? Ok(result.Data) : MapError(result);
+    }
+
+    [Authorize(Policy = "installments.create")]
+    [HttpPost("api/installments/{agreementId:int:min(1)}/payments")]
+    [RequestSizeLimit(MaxFileBytes + 131072)]
+    public async Task<IActionResult> RecordUniversalInstallmentPayment(
+        int agreementId,
+        [FromForm] decimal amountPaid,
+        [FromForm] string paymentMethod,
+        [FromForm] bool paymentReceivedConfirmed,
+        [FromForm] string? referenceNumber,
+        [FromForm] string? idempotencyKey,
+        IFormFile? receiptFile,
+        CancellationToken ct)
+    {
+        if (ActorId is not int || string.IsNullOrWhiteSpace(ActorName)) return Forbid();
+        return await RecordInstallmentPayment(
+            agreementId, amountPaid, paymentMethod, paymentReceivedConfirmed,
+            referenceNumber, idempotencyKey, receiptFile, ct);
+    }
+
+    [Authorize(Policy = AuthorizationPolicies.OwnerOnly)]
+    [HttpPut("api/installments/{agreementId:int:min(1)}")]
+    public async Task<IActionResult> EditAgreement(
+        int agreementId,
+        [FromBody] EditInstallmentAgreementCommand command,
+        CancellationToken ct)
+    {
+        if (ActorId is not int actorId) return Forbid();
+        var result = await service.EditAgreementAsync(agreementId, actorId, ActorRole, command, ct);
+        return result.Error == CustomOrderPaymentError.None ? Ok(result.Data) : MapError(result);
+    }
+
+    [Authorize(Policy = AuthorizationPolicies.OwnerOnly)]
+    [HttpPost("api/installments/{agreementId:int:min(1)}/cancel")]
+    public async Task<IActionResult> CancelAgreement(
+        int agreementId,
+        [FromBody] CancelInstallmentAgreementCommand command,
+        CancellationToken ct)
+    {
+        if (ActorId is not int actorId || string.IsNullOrWhiteSpace(ActorName)) return Forbid();
+        var existing = await service.GetByAgreementIdAsync(agreementId, ct);
+        if (existing is null) return NotFound(new { message = "Installment agreement not found." });
+
+        var result = await service.CancelAgreementAsync(agreementId, actorId, ActorName, ActorRole, command, ct);
+        return result.Error == CustomOrderPaymentError.None ? Ok(result.Data) : MapError(result);
+    }
+
+    [Authorize(Policy = AuthorizationPolicies.OwnerOnly)]
+    [HttpPost("api/installments/{agreementId:int:min(1)}/confirm-delivery")]
+    public async Task<IActionResult> ConfirmDelivery(int agreementId, CancellationToken ct)
+    {
+        if (ActorId is not int actorId) return Forbid();
+        var result = await service.ConfirmDeliveryAsync(agreementId, actorId, ct);
+        return result.Error == CustomOrderPaymentError.None ? Ok(result.Data) : MapError(result);
+    }
+
+    [Authorize(Policy = "sales.create")]
+    [HttpPost("api/installments/retail-agreements")]
+    public async Task<IActionResult> RegisterRetailAgreement(
+        [FromBody] RegisterRetailInstallmentCommand command,
+        CancellationToken ct)
+    {
+        if (ActorId is not int actorId || string.IsNullOrWhiteSpace(ActorName)) return Forbid();
+        var result = await service.RegisterRetailAgreementAsync(actorId, ActorName, ActorRole, command, ct);
+        if (result.Error != CustomOrderPaymentError.None || result.Data is null)
+            return MapError(result);
+        return result.Data.WasDuplicate ? Ok(result.Data) : StatusCode(201, result.Data);
+    }
 
     [Authorize(Policy = "quotations.create")]
     [HttpPut("api/installments/policy")]
@@ -259,10 +366,19 @@ public sealed class CustomOrderInstallmentsController(
     private string ActorName => User.FindFirstValue(ClaimTypes.Name) ?? string.Empty;
     private string ActorRole => User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
 
+    private async Task<bool> CanAccessAgreementAsync(int actorId, string sourceType, string action, CancellationToken ct)
+    {
+        var perms = await permissionService.EffectiveAsync(actorId, ActorRole, ct);
+        var module = string.Equals(sourceType, "RETAIL_ORDER", StringComparison.OrdinalIgnoreCase)
+            ? "sales"
+            : "quotations";
+        return perms.GrantedKeys.Contains($"{module}.{action}");
+    }
+
     private IActionResult MapError<T>(CustomOrderPaymentResult<T> result) => result.Error switch
     {
         CustomOrderPaymentError.NotFound => NotFound(new { error = result.ErrorCode, message = result.Message ?? "Not found." }),
-        CustomOrderPaymentError.Conflict => result.ErrorCode is "OWNER_ONLY" or "OWNER_APPROVAL_REQUIRED"
+        CustomOrderPaymentError.Conflict => result.ErrorCode is "OWNER_ONLY" or "OWNER_APPROVAL_REQUIRED" or "OWNER_ONLY_FINANCIAL_EDIT"
             ? StatusCode(403, new { error = result.ErrorCode, message = result.Message ?? "Forbidden." })
             : Conflict(new { error = result.ErrorCode, message = result.Message ?? "Conflict." }),
         _ => BadRequest(new { error = result.ErrorCode, message = result.Message ?? "Invalid installment request." })

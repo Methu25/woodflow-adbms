@@ -20,7 +20,7 @@
         <div class="table-scroll" role="region" aria-label="Assistant permissions matrix" tabindex="0">
           <table><caption class="sr-only">Assistant permissions by module and action</caption><thead><tr><th scope="col">Module</th>@for (action of actions; track action) { <th scope="col">{{ action }}</th> }</tr></thead>
             <tbody>@for (module of matrix.modules; track module.key) {
-              <tr><th scope="row"><strong>{{ module.label }}</strong><small>{{ module.description }}</small><span class="integration-tag">{{ module.key === 'dashboard' ? 'Dashboard navigation connected' : 'Future module integration' }}</span></th>
+              <tr><th scope="row"><strong>{{ module.label }}</strong><small>{{ module.description }}</small></th>
                 @for (action of actions; track action) {
                   <td>@if (definition(module, action); as permission) {
                     <label class="permission-toggle"><input #permissionInput type="checkbox" [checked]="grants().has(permission.key)" [disabled]="saving() || loading() || conflict() || readonlyAccount()" (change)="toggle(module, permission, permissionInput.checked)" [attr.aria-label]="module.label + ': ' + action" /><span aria-hidden="true"></span></label>
@@ -32,7 +32,7 @@
         <footer class="save-bar"><p>{{ dirty() ? 'You have unsaved changes' : 'All changes saved' }}</p><div><button (click)="reset()" [disabled]="!dirty() || saving()">Discard</button><button class="primary" (click)="save()" [disabled]="!dirty() || saving() || conflict() || loading() || readonlyAccount()">{{ saving() ? 'Saving…' : 'Save Permissions' }}</button></div></footer>
       } @else if (!loading()) { <div class="empty"><h3>Unable to load permissions</h3><button (click)="load()">Try again</button></div> }
     </div>
-    <aside class="guidance"><span class="lock-icon" aria-hidden="true"><img src="/assets/navigation/users.svg" alt="" /></span><p class="eyebrow">OWNER CONTROLLED</p><h2>The right access.<br />For each responsibility.</h2><p>{{ userId ? 'Changes here affect this assistant only. Restore role defaults whenever shared access is appropriate.' : 'Role defaults apply to assistants without individual overrides. Custom access is managed from each account’s table row.' }}</p><hr /><h3>OWNER access is fixed</h3><p>Owners retain full access. This matrix cannot grant administrative access to assistants.</p><h3>Administrative areas stay locked</h3><p>User management, permission administration, security settings and audit administration remain OWNER-only.</p><hr /><p class="hint">Business permission keys are ready for your teammates to connect. Unimplemented modules do not have protected business endpoints yet.</p></aside>
+    <aside class="guidance"><span class="lock-icon" aria-hidden="true"><img src="/assets/navigation/users.svg" alt="" /></span><p class="eyebrow">OWNER CONTROLLED</p><h2>The right access.<br />For each responsibility.</h2><p>{{ userId ? 'Changes here affect this assistant only. Restore role defaults whenever shared access is appropriate.' : 'Role defaults apply to assistants without individual overrides. Custom access is managed from each account’s table row.' }}</p><hr /><h3>OWNER access is fixed</h3><p>Owners retain full access. This matrix cannot grant administrative access to assistants.</p><h3>Administrative areas stay locked</h3><p>User management, permission administration, security settings and audit administration remain OWNER-only.</p></aside>
   </div>
 </section>
 <app-user-feedback-dialog />

@@ -25,10 +25,10 @@ public sealed class QuotationService(IQuotationRepository repository)
         var unitCost = Math.Round(rawMoratuwaCost + deliveryCost + finishingCost + otherCosts, 2, MidpointRounding.AwayFromZero);
         var totalCost = Math.Round(unitCost * qty, 2, MidpointRounding.AwayFromZero);
         var priceAfterProfit = Math.Round(totalCost * (1m + (profitPercent / 100m)), 2, MidpointRounding.AwayFromZero);
-        var taxAmount = Math.Round(priceAfterProfit * (taxPercent / 100m), 2, MidpointRounding.AwayFromZero);
-        var priceAfterTax = priceAfterProfit + taxAmount;
-        var discountAmount = Math.Round(priceAfterTax * (discountPercent / 100m), 2, MidpointRounding.AwayFromZero);
-        var suggested = Math.Round(priceAfterTax - discountAmount, 2, MidpointRounding.AwayFromZero);
+        var discountAmount = Math.Round(priceAfterProfit * (discountPercent / 100m), 2, MidpointRounding.AwayFromZero);
+        var priceAfterDiscount = priceAfterProfit - discountAmount;
+        var taxAmount = Math.Round(priceAfterDiscount * (taxPercent / 100m), 2, MidpointRounding.AwayFromZero);
+        var suggested = Math.Round(priceAfterDiscount + taxAmount, 2, MidpointRounding.AwayFromZero);
 
         return new QuotationPricingBreakdownDto(
             rawMoratuwaCost,

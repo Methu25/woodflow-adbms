@@ -124,9 +124,9 @@ CREATE INDEX IF NOT EXISTS idx_custom_quotations_customer_id
 -- Confirmed Business Rules:
 --   1. Unit cost = raw + delivery + finishing + other; Total cost = unit_cost * quantity
 --   2. Profit is markup on cost: price_after_profit = ROUND(total_cost * (1 + profit% / 100), 2)
---   3. Optional Tax (%) is applied first: tax_amount = ROUND(price_after_profit * (tax% / 100), 2)
---   4. Discount (%) is applied on the taxed price: discount_amount = ROUND((price_after_profit + tax_amount) * (discount% / 100), 2)
---   5. Suggested selling price = ROUND((price_after_profit + tax_amount) - discount_amount, 2)
+--   3. Discount (%) is applied first: discount_amount = ROUND(price_after_profit * (discount% / 100), 2)
+--   4. Optional Tax (%) is applied on the discounted price: tax_amount = ROUND((price_after_profit - discount_amount) * (tax% / 100), 2)
+--   5. Suggested selling price = ROUND((price_after_profit - discount_amount) + tax_amount, 2)
 DROP FUNCTION IF EXISTS public.fn_calculate_quotation_pricing(DECIMAL, DECIMAL, DECIMAL, DECIMAL, DECIMAL, DECIMAL, DECIMAL);
 CREATE OR REPLACE FUNCTION public.fn_calculate_quotation_pricing(
     p_raw_moratuwa_cost DECIMAL,
@@ -153,9 +153,9 @@ DECLARE
     v_qty INT;
     v_total_cost DECIMAL(12,2);
     v_after_profit DECIMAL(12,2);
-    v_tax DECIMAL(12,2);
-    v_after_tax DECIMAL(12,2);
     v_discount DECIMAL(12,2);
+    v_after_discount DECIMAL(12,2);
+    v_tax DECIMAL(12,2);
     v_suggested DECIMAL(12,2);
 BEGIN
     v_qty := GREATEST(COALESCE(p_quantity, 1), 1);
@@ -169,10 +169,10 @@ BEGIN
     v_total_cost := ROUND(v_unit_cost * v_qty, 2);
 
     v_after_profit := ROUND(v_total_cost * (1.0 + (COALESCE(p_profit_percent, 0.00) / 100.0)), 2);
-    v_tax := ROUND(v_after_profit * (COALESCE(p_tax_percent, 0.00) / 100.0), 2);
-    v_after_tax := v_after_profit + v_tax;
-    v_discount := ROUND(v_after_tax * (COALESCE(p_discount_percent, 0.00) / 100.0), 2);
-    v_suggested := ROUND(v_after_tax - v_discount, 2);
+    v_discount := ROUND(v_after_profit * (COALESCE(p_discount_percent, 0.00) / 100.0), 2);
+    v_after_discount := v_after_profit - v_discount;
+    v_tax := ROUND(v_after_discount * (COALESCE(p_tax_percent, 0.00) / 100.0), 2);
+    v_suggested := ROUND(v_after_discount + v_tax, 2);
 
     RETURN QUERY SELECT v_total_cost, v_after_profit, v_tax, v_discount, v_suggested;
 END;

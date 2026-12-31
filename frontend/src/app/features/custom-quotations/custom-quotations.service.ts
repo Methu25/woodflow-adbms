@@ -149,6 +149,86 @@ export interface QuotationWorkspaceContext {
   timberTypes: string[];
 }
 
+export interface InstallmentPolicy {
+  defaultChargeType: 'PERCENT' | 'FIXED';
+  defaultChargeValue: number;
+  defaultCompletionDiscountPercent: number;
+  minInitialPaymentPercent: number;
+  updatedAt: string;
+}
+
+export interface InstallmentScheduleItem {
+  scheduleItemId: number;
+  installmentNumber: number;
+  dueDate: string;
+  scheduledAmount: number;
+  paidAmount: number;
+  discountAppliedAmount: number;
+  remainingAmount: number;
+  itemStatus: 'PENDING' | 'PARTIAL' | 'PAID' | string;
+  paidAt: string | null;
+  lastDepositId: number | null;
+}
+
+export interface InstallmentAgreementDetails {
+  agreementId: number;
+  agreementNumber: string;
+  sourceType: string;
+  orderId: number;
+  orderNumber: string;
+  quotationId: number;
+  quotationNumber: string;
+  customerId: number;
+  customerName: string;
+  customerPhone: string | null;
+  customerWhatsapp: string | null;
+  isTrustedCustomer: boolean;
+  guarantorName: string;
+  guarantorPhone: string;
+  guarantorNic: string;
+  guarantorAddress: string;
+  guaranteeNotes: string | null;
+  hasGuaranteeDocument: boolean;
+  guaranteeFileName: string | null;
+  guaranteeDocumentUrl: string | null;
+  approvedByUserId: number;
+  approvedByName: string;
+  approvedAt: string;
+  collectionOption: 'KEEP_IN_SHOP' | 'EARLY_COLLECTION' | string;
+  installmentCount: number;
+  deliveryEligible: boolean;
+  originalAgreedPrice: number;
+  chargeType: 'PERCENT' | 'FIXED' | string;
+  chargeValue: number;
+  additionalChargeAmount: number;
+  finalInstallmentTotal: number;
+  minInitialPaymentAmount: number;
+  initialPaymentAmount: number;
+  completionDiscountPercent: number;
+  completionDiscountAmount: number;
+  completionDiscountApplied: boolean;
+  nextCompletionDiscountAvailable: number;
+  finalAmountDueAfterDiscount: number;
+  agreementStatus: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | string;
+  totalPaid: number;
+  remainingBalance: number;
+  orderStatus: string;
+  paymentStatus: string;
+  linkedJobId: number | null;
+  linkedJobTicketNo: string | null;
+  linkedJobStage: string | null;
+  createdAt: string;
+  schedule: InstallmentScheduleItem[];
+  payments: CustomOrderPaymentReceipt[];
+}
+
+export interface InstallmentPaymentConfirmation {
+  receipt: CustomOrderPaymentReceipt;
+  agreement: InstallmentAgreementDetails;
+  completionDiscountApplied: number;
+  wasDuplicate: boolean;
+}
+
 @Injectable({ providedIn: 'root' })
 export class CustomQuotationsService {
   private readonly http = inject(HttpClient);
@@ -265,6 +345,111 @@ export class CustomQuotationsService {
         ),
       ),
       timeout(15000),
+    );
+  }
+
+  getInstallmentPolicy(): Observable<InstallmentPolicy> {
+    return this.http.get<InstallmentPolicy>(`${this.apiBase}/installments/policy`).pipe(timeout(15000));
+  }
+
+  updateInstallmentPolicy(policy: {
+    defaultChargeType: 'PERCENT' | 'FIXED';
+    defaultChargeValue: number;
+    defaultCompletionDiscountPercent: number;
+    minInitialPaymentPercent: number;
+  }): Observable<InstallmentPolicy> {
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() => this.http.put<InstallmentPolicy>(`${this.apiBase}/installments/policy`, policy)),
+      timeout(15000),
+    );
+  }
+
+  createInstallmentAgreement(
+    quotationId: number,
+    payload: {
+      isTrustedCustomer: boolean;
+      guarantorName: string;
+      guarantorPhone: string;
+      guarantorNic: string;
+      guarantorAddress: string;
+      guaranteeNotes: string | null;
+      collectionOption: 'KEEP_IN_SHOP' | 'EARLY_COLLECTION';
+      installmentCount: 3 | 6;
+      chargeType: 'PERCENT' | 'FIXED';
+      chargeValue: number;
+      completionDiscountPercent: number;
+      dueDates: string[];
+      initialPaymentAmount: number;
+      paymentMethod: 'CASH' | 'CARD' | 'BANK_TRANSFER';
+      paymentReceivedConfirmed: boolean;
+      referenceNumber: string | null;
+      idempotencyKey: string;
+      guaranteeFile: File | null;
+      receiptFile: File | null;
+    },
+  ): Observable<InstallmentPaymentConfirmation> {
+    const form = new FormData();
+    form.append('isTrustedCustomer', String(payload.isTrustedCustomer));
+    form.append('guarantorName', payload.guarantorName);
+    form.append('guarantorPhone', payload.guarantorPhone);
+    form.append('guarantorNic', payload.guarantorNic);
+    form.append('guarantorAddress', payload.guarantorAddress);
+    if (payload.guaranteeNotes?.trim()) form.append('guaranteeNotes', payload.guaranteeNotes.trim());
+    form.append('collectionOption', payload.collectionOption);
+    form.append('installmentCount', String(payload.installmentCount));
+    form.append('chargeType', payload.chargeType);
+    form.append('chargeValue', String(payload.chargeValue));
+    form.append('completionDiscountPercent', String(payload.completionDiscountPercent));
+    form.append('dueDatesJson', JSON.stringify(payload.dueDates));
+    form.append('initialPaymentAmount', String(payload.initialPaymentAmount));
+    form.append('paymentMethod', payload.paymentMethod);
+    form.append('paymentReceivedConfirmed', String(payload.paymentReceivedConfirmed));
+    if (payload.referenceNumber?.trim()) form.append('referenceNumber', payload.referenceNumber.trim());
+    form.append('idempotencyKey', payload.idempotencyKey);
+    if (payload.guaranteeFile) form.append('guaranteeFile', payload.guaranteeFile, payload.guaranteeFile.name);
+    if (payload.receiptFile) form.append('receiptFile', payload.receiptFile, payload.receiptFile.name);
+
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() =>
+        this.http.post<InstallmentPaymentConfirmation>(`${this.url}/${quotationId}/installment-agreement`, form),
+      ),
+      timeout(30000),
+    );
+  }
+
+  getInstallmentAgreement(quotationId: number): Observable<InstallmentAgreementDetails> {
+    return this.http
+      .get<InstallmentAgreementDetails>(`${this.url}/${quotationId}/installment-agreement`)
+      .pipe(timeout(15000));
+  }
+
+  recordInstallmentPayment(
+    agreementId: number,
+    payload: {
+      amountPaid: number;
+      paymentMethod: 'CASH' | 'CARD' | 'BANK_TRANSFER';
+      paymentReceivedConfirmed: boolean;
+      referenceNumber: string | null;
+      idempotencyKey: string;
+      receiptFile: File | null;
+    },
+  ): Observable<InstallmentPaymentConfirmation> {
+    const form = new FormData();
+    form.append('amountPaid', String(payload.amountPaid));
+    form.append('paymentMethod', payload.paymentMethod);
+    form.append('paymentReceivedConfirmed', String(payload.paymentReceivedConfirmed));
+    if (payload.referenceNumber?.trim()) form.append('referenceNumber', payload.referenceNumber.trim());
+    form.append('idempotencyKey', payload.idempotencyKey);
+    if (payload.receiptFile) form.append('receiptFile', payload.receiptFile, payload.receiptFile.name);
+
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() =>
+        this.http.post<InstallmentPaymentConfirmation>(
+          `${this.apiBase}/custom-orders/installments/${agreementId}/payments`,
+          form,
+        ),
+      ),
+      timeout(30000),
     );
   }
 }

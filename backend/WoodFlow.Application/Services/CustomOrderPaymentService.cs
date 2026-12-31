@@ -177,12 +177,32 @@ public sealed class CustomOrderPaymentService(
             _ => "Cash"
         };
 
-        var payKind = receipt.RemainingBalance <= 0m ? "full payment" : "advance payment";
+        var isInstallmentPlan = string.Equals(receipt.PaymentPlan, "INSTALLMENTS", StringComparison.OrdinalIgnoreCase)
+            || receipt.PaymentType is "INSTALLMENT" or "FINAL_SETTLEMENT";
+
+        var payKind = receipt.PaymentType switch
+        {
+            "FULL_PAYMENT" => "Full Payment",
+            "FINAL_SETTLEMENT" => "Installment Final Settlement",
+            "INSTALLMENT" => "Installment Payment",
+            _ when isInstallmentPlan => "Installment Initial Payment",
+            _ => receipt.RemainingBalance <= 0m ? "Full Payment" : "Advance Payment"
+        };
+
+        var planLabel = isInstallmentPlan ? "Installment Plan" : "Standard Custom Order";
         var text =
-            $"Dear {receipt.CustomerName}, thank you for your {payKind} of Rs. {receipt.AmountPaid:N2} ({methodLabel}) " +
-            $"for WoodFlow Custom Order {receipt.OrderNumber}. Receipt: {receipt.ReceiptNumber}. " +
-            $"Order Total: Rs. {receipt.FinalOrderTotal:N2}. Remaining Balance: Rs. {receipt.RemainingBalance:N2}. " +
-            $"Workshop Ticket: {receipt.LinkedJobTicketNo ?? "Pending"}.";
+            $"Wimalasiri Furniture — WoodFlow Payment Receipt\n" +
+            $"Dear {receipt.CustomerName},\n" +
+            $"Thank you for your payment!\n\n" +
+            $"Receipt No: {receipt.ReceiptNumber}\n" +
+            $"Custom Order: {receipt.OrderNumber}\n" +
+            $"Payment Plan: {planLabel}\n" +
+            $"Payment Type: {payKind}\n" +
+            $"Payment Method: {methodLabel}\n" +
+            $"Amount Paid: Rs. {receipt.AmountPaid:N2}\n" +
+            $"Order Total: Rs. {receipt.FinalOrderTotal:N2}\n" +
+            $"Remaining Balance: Rs. {receipt.RemainingBalance:N2}\n" +
+            $"Workshop Ticket: {receipt.LinkedJobTicketNo ?? "Pending"}";
 
         var url = $"https://wa.me/{digits}?text={Uri.EscapeDataString(text)}";
         return ("READY", url, "WhatsApp receipt prepared via Member 10 compatible link format.");

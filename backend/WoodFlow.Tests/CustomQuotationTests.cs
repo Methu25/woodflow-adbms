@@ -9,12 +9,12 @@ namespace WoodFlow.Tests;
 public sealed class CustomQuotationTests
 {
     [Fact]
-    public void PricingFormula_AppliesQuantityThenMarkupThenTaxThenDiscount()
+    public void PricingFormula_AppliesQuantityThenMarkupThenDiscountThenTax()
     {
         // Unit = 50,000 + 5,000 + 10,000 + 5,000 = 70,000; Qty = 2 -> Total = 140,000
         // Profit (20% markup) = 140,000 * 1.20 = 168,000
-        // Tax (10% first) = 16,800 -> 184,800
-        // Discount (5% on taxed price) = 9,240 -> 175,560
+        // Discount (5% first) = 8,400 -> 159,600
+        // Tax (10% on discounted price) = 15,960 -> 175,560
         var pricing = QuotationService.CalculatePricing(
             rawMoratuwaCost: 50000m,
             deliveryCost: 5000m,
@@ -28,8 +28,8 @@ public sealed class CustomQuotationTests
 
         Assert.Equal(140000m, pricing.TotalEstimatedCost);
         Assert.Equal(168000m, pricing.PriceAfterProfit);
-        Assert.Equal(16800m, pricing.TaxAmount);
-        Assert.Equal(9240m, pricing.DiscountAmount);
+        Assert.Equal(8400m, pricing.DiscountAmount);
+        Assert.Equal(15960m, pricing.TaxAmount);
         Assert.Equal(175560m, pricing.SuggestedSellingPrice);
         Assert.Equal(170000m, pricing.AgreedPrice);
     }

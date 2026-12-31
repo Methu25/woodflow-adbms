@@ -54,6 +54,8 @@ builder.Services.AddSingleton<QuotationService>();
 builder.Services.AddSingleton<ICustomOrderPaymentRepository, CustomOrderPaymentRepository>();
 builder.Services.AddSingleton<CustomOrderPaymentService>();
 builder.Services.AddSingleton<IOwnerNotificationRepository, OwnerNotificationRepository>();
+builder.Services.AddSingleton<IAnalyticsRepository, AnalyticsRepository>();
+builder.Services.AddSingleton<AnalyticsService>();
 builder.Services.AddScoped<IWorkshopCarpentryService, WorkshopCarpentryService>();
 builder.Services.AddScoped<AccountCookieEvents>();
 builder.Services.AddAntiforgery(options =>

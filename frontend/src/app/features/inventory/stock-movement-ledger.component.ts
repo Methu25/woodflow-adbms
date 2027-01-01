@@ -27,40 +27,46 @@ export class StockMovementLedgerComponent {
 
   readonly catalogItems = signal<FinishedFurnitureItem[]>([]);
   readonly movements = signal<StockMovementDto[]>([]);
-  readonly totalMovementsCount = signal<number>(48);
-  readonly inboundCount = signal<number>(18);
-  readonly salesOutCount = signal<number>(24);
-  readonly auditCount = signal<number>(6);
+  readonly totalMovementsCount = signal<number>(0);
+  readonly inboundCount = signal<number>(0);
+  readonly salesOutCount = signal<number>(0);
+  readonly auditCount = signal<number>(0);
 
   readonly selectedProductId = signal<number>(0); // 0 = All Showroom Furniture
-  readonly selectedDateRange = signal<string>('01 Nov – 13 Nov 2026');
+  readonly selectedDateRange = signal<string>('ALL');
   readonly activeFilter = signal<MovementFilterTab>('ALL');
   readonly searchQuery = signal<string>('');
   readonly loading = signal<boolean>(false);
+  readonly error = signal<string>('');
 
-  readonly dateRanges: string[] = [
-    '01 Nov – 13 Nov 2026',
-    'Last 30 Days (Oct – Nov 2026)',
-    'All Recorded Movements (2026)',
+  readonly dateRanges: { value: string; label: string }[] = [
+    { value: 'ALL', label: 'All Recorded Movements' },
+    { value: '7D', label: 'Last 7 Days' },
+    { value: '30D', label: 'Last 30 Days' },
+    { value: 'YEAR', label: `This Year (${new Date().getFullYear()})` },
   ];
 
-  readonly navTabs = [
+  readonly navTabs = computed(() => [
     { label: '01 Showroom Catalog', route: '/inventory', exact: true },
     { label: '02 Add / Edit Item', route: '/inventory/add', exact: false },
     { label: '03 Stock Movements', route: '/inventory/movements', exact: false },
     { label: '04 Stock Audit', route: '/inventory/audit', exact: false },
     { label: '05 Categories', route: '/inventory/categories', exact: false },
-    { label: '06 Item Details & Tag', route: '/inventory/items/1001', exact: false },
+    { label: '06 Item Details & Tag', route: `/inventory/items/${this.service.defaultDetailsItemId()}`, exact: false },
     { label: '07 Low-Stock Alerts', route: '/inventory/alerts', exact: false },
-  ];
+  ]);
 
-  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'P Rejishanth');
+  readonly headerDate = this.service.headerDateLabel();
+  readonly headerTime = this.service.headerTimeLabel();
+  readonly lowStockAlertCount = this.service.lowStockAlertCount;
+
+  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'Showroom Staff');
   readonly userRoleSubtitle = computed(() =>
     this.auth.user()?.role === 'OWNER' ? 'Owner · Finished Stock Lead' : 'Finished Stock Lead',
   );
   readonly userInitials = computed(() => {
     const parts = this.userDisplayName().trim().split(/\s+/);
-    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'PR';
+    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'WF';
   });
 
   readonly filteredMovements = computed(() => {
@@ -85,31 +91,68 @@ export class StockMovementLedgerComponent {
     this.service
       .listCatalog('All', '')
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(res => {
-        this.catalogItems.set(res.items);
+      .subscribe({
+        next: res => {
+          this.catalogItems.set(res.items);
+        },
+        error: () => {
+          // Product filter dropdown remains usable with All option
+        },
       });
+  }
+
+  private resolveDateBounds(): { from: string | null; to: string | null } {
+    const range = this.selectedDateRange();
+    if (range === 'ALL') return { from: null, to: null };
+    const now = new Date();
+    const to = now.toISOString();
+    if (range === '7D') {
+      const fromDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      return { from: fromDate.toISOString(), to };
+    }
+    if (range === '30D') {
+      const fromDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      return { from: fromDate.toISOString(), to };
+    }
+    if (range === 'YEAR') {
+      const fromDate = new Date(Date.UTC(now.getUTCFullYear(), 0, 1, 0, 0, 0));
+      return { from: fromDate.toISOString(), to };
+    }
+    return { from: null, to: null };
   }
 
   loadMovements(): void {
     this.loading.set(true);
+    this.error.set('');
     const prodId = this.selectedProductId() > 0 ? this.selectedProductId() : null;
+    const { from, to } = this.resolveDateBounds();
     this.service
-      .listMovements(prodId, this.activeFilter())
+      .listMovements(prodId, this.activeFilter(), from, to)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
-      .subscribe(res => {
-        this.movements.set(res.movements);
-        this.totalMovementsCount.set(res.totalCount > 7 ? res.totalCount : 48);
-        this.inboundCount.set(res.inboundCount);
-        this.salesOutCount.set(res.salesOutCount);
-        this.auditCount.set(res.auditAdjustmentCount);
+      .subscribe({
+        next: res => {
+          this.movements.set(res.movements);
+          this.totalMovementsCount.set(res.totalCount);
+          this.inboundCount.set(res.inboundCount);
+          this.salesOutCount.set(res.salesOutCount);
+          this.auditCount.set(res.auditAdjustmentCount);
+        },
+        error: () => {
+          this.error.set('Unable to load stock movement ledger from the server.');
+        },
       });
   }
 
   onProductChange(productIdValue: string | number): void {
     this.selectedProductId.set(Number(productIdValue) || 0);
+    this.loadMovements();
+  }
+
+  onDateRangeChange(range: string): void {
+    this.selectedDateRange.set(range);
     this.loadMovements();
   }
 

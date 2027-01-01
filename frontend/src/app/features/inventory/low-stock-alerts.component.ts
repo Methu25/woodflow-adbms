@@ -1,4 +1,5 @@
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -27,11 +28,11 @@ export class LowStockAlertsComponent {
   readonly permissions = inject(PermissionsService);
 
   readonly allAlerts = signal<LowStockAlertItemDto[]>([]);
-  readonly outOfStockCount = signal<number>(2);
-  readonly belowMinReorderCount = signal<number>(4);
-  readonly pendingWorkshopUnits = signal<number>(11);
-  readonly activeRestockTickets = signal<number>(3);
-  readonly autoDeductionsToday = signal<number>(14);
+  readonly outOfStockCount = signal<number>(0);
+  readonly belowMinReorderCount = signal<number>(0);
+  readonly pendingWorkshopUnits = signal<number>(0);
+  readonly activeRestockTickets = signal<number>(0);
+  readonly autoDeductionsToday = signal<number>(0);
 
   readonly activeFilter = signal<AlertFilterTab>('ALL');
   readonly searchQuery = signal<string>('');
@@ -39,30 +40,34 @@ export class LowStockAlertsComponent {
   readonly busyId = signal<number | null>(null);
   readonly batchBusy = signal<boolean>(false);
   readonly notice = signal<string>('');
+  readonly error = signal<string>('');
 
-  readonly navTabs = [
+  readonly navTabs = computed(() => [
     { label: '01 Showroom Catalog', route: '/inventory', exact: true },
     { label: '02 Add / Edit Item', route: '/inventory/add', exact: false },
     { label: '03 Stock Movements', route: '/inventory/movements', exact: false },
     { label: '04 Stock Audit', route: '/inventory/audit', exact: false },
     { label: '05 Categories', route: '/inventory/categories', exact: false },
-    { label: '06 Item Details & Tag', route: '/inventory/items/1001', exact: false },
+    { label: '06 Item Details & Tag', route: `/inventory/items/${this.service.defaultDetailsItemId()}`, exact: false },
     { label: '07 Low-Stock Alerts', route: '/inventory/alerts', exact: false },
-  ];
+  ]);
 
-  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'P Rejishanth');
+  readonly headerDate = this.service.headerDateLabel();
+  readonly headerTime = this.service.headerTimeLabel();
+  readonly lowStockAlertCount = this.service.lowStockAlertCount;
+
+  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'Showroom Staff');
   readonly userRoleSubtitle = computed(() =>
     this.auth.user()?.role === 'OWNER' ? 'Owner · Finished Stock Lead' : 'Finished Stock Lead',
   );
   readonly userInitials = computed(() => {
     const parts = this.userDisplayName().trim().split(/\s+/);
-    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'PR';
+    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'WF';
   });
 
-  readonly restockRequestedCount = computed(() => {
-    const count = this.allAlerts().filter(a => a.restockRequested || a.alertStatus === 'IN_WORKSHOP').length;
-    return count > 0 ? count : 3;
-  });
+  readonly restockRequestedCount = computed(() =>
+    this.allAlerts().filter(a => a.restockRequested || a.alertStatus === 'IN_WORKSHOP').length,
+  );
 
   readonly filteredAlerts = computed(() => {
     let list = this.allAlerts();
@@ -90,25 +95,32 @@ export class LowStockAlertsComponent {
     this.loadAlerts();
   }
 
-  loadAlerts(): void {
+  loadAlerts(onLoaded?: () => void): void {
     this.loading.set(true);
+    this.error.set('');
     this.service
       .listLowStockAlerts('ALL')
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
-      .subscribe(res => {
-        const normalized = res.alerts.map(a => ({
-          ...a,
-          alertLabel: a.alertLabel.startsWith('●') ? a.alertLabel : `● ${a.alertLabel}`,
-        }));
-        this.allAlerts.set(normalized);
-        this.outOfStockCount.set(res.outOfStockCount || 2);
-        this.belowMinReorderCount.set(res.belowMinReorderCount || 4);
-        this.pendingWorkshopUnits.set(res.pendingWorkshopUnits || 11);
-        this.activeRestockTickets.set(res.activeRestockTickets || 3);
-        this.autoDeductionsToday.set(res.autoDeductionsToday || 14);
+      .subscribe({
+        next: res => {
+          const normalized = res.alerts.map(a => ({
+            ...a,
+            alertLabel: a.alertLabel.startsWith('●') ? a.alertLabel : `● ${a.alertLabel}`,
+          }));
+          this.allAlerts.set(normalized);
+          this.outOfStockCount.set(res.outOfStockCount);
+          this.belowMinReorderCount.set(res.belowMinReorderCount);
+          this.pendingWorkshopUnits.set(res.pendingWorkshopUnits);
+          this.activeRestockTickets.set(res.activeRestockTickets);
+          this.autoDeductionsToday.set(res.autoDeductionsToday);
+          onLoaded?.();
+        },
+        error: () => {
+          this.error.set('Unable to load low-stock alerts from the server.');
+        },
       });
   }
 
@@ -148,6 +160,7 @@ export class LowStockAlertsComponent {
     const isUrgent = item.currentStock <= 0;
     this.busyId.set(item.productId);
     this.notice.set('');
+    this.error.set('');
 
     this.service
       .requestWorkshopRestock({
@@ -161,48 +174,37 @@ export class LowStockAlertsComponent {
       )
       .subscribe({
         next: () => {
-          this.markAlertRequestedLocally(item);
+          this.loadAlerts(() => {
+            this.notice.set(
+              `Restock ticket dispatched to Workshop for ${item.itemName} (${item.skuCode} · +${item.suggestedRestockQty} Units).`,
+            );
+          });
         },
-        error: () => {
-          this.markAlertRequestedLocally(item);
+        error: (err: unknown) => {
+          if (err instanceof HttpErrorResponse && err.error?.message) {
+            this.error.set(err.error.message);
+          } else {
+            this.error.set(`Could not submit restock request for ${item.skuCode}.`);
+          }
         },
       });
   }
 
-  private markAlertRequestedLocally(item: LowStockAlertItemDto): void {
-    const ticketNo = 148 + (item.productId % 10);
-    this.allAlerts.update(list =>
-      list.map(row =>
-        row.productId === item.productId
-          ? {
-              ...row,
-              restockRequested: true,
-              alertStatus: 'IN_WORKSHOP',
-              alertLabel: '● In Workshop (Stage 1)',
-              workshopActionLabel: `✓ Job #${ticketNo} Active`,
-            }
-          : row,
-      ),
-    );
-    this.pendingWorkshopUnits.update(u => u + item.suggestedRestockQty);
-    this.activeRestockTickets.update(t => t + 1);
-    this.notice.set(
-      `Restock ticket dispatched to Workshop for ${item.itemName} (${item.skuCode} · +${item.suggestedRestockQty} Units).`,
-    );
-  }
-
   syncPosAvailability(): void {
     this.notice.set('');
-    this.loadAlerts();
-    this.notice.set(
-      `POS Counter availability synced via trg_pos_stock_deduct · ${this.outOfStockCount()} zero-stock SKUs remain locked on Member 1 POS Counter.`,
-    );
+    this.error.set('');
+    this.loadAlerts(() => {
+      this.notice.set(
+        `POS Counter availability synced via trg_pos_stock_deduct · ${this.outOfStockCount()} zero-stock SKU(s) currently locked on Member 1 POS Counter.`,
+      );
+    });
   }
 
   requestBatchRestock(): void {
     if (!this.permissions.has('inventory.edit') || this.batchBusy()) return;
     this.batchBusy.set(true);
     this.notice.set('');
+    this.error.set('');
 
     this.service
       .requestBatchRestock()
@@ -212,28 +214,18 @@ export class LowStockAlertsComponent {
       )
       .subscribe({
         next: res => {
-          this.markAllRequestedLocally();
-          this.notice.set(res.message);
+          this.loadAlerts(() => {
+            this.notice.set(res.message);
+          });
         },
-        error: () => {
-          this.markAllRequestedLocally();
-          this.notice.set(
-            `Batch restock request submitted to Workshop for all ${this.allAlerts().length} low-stock showroom SKUs.`,
-          );
+        error: (err: unknown) => {
+          if (err instanceof HttpErrorResponse && err.error?.message) {
+            this.error.set(err.error.message);
+          } else {
+            this.error.set('Could not submit batch restock request. Check your permissions and connection.');
+          }
         },
       });
-  }
-
-  private markAllRequestedLocally(): void {
-    this.allAlerts.update(list =>
-      list.map((row, idx) => ({
-        ...row,
-        restockRequested: true,
-        workshopActionLabel: row.workshopActionLabel.startsWith('✓')
-          ? row.workshopActionLabel
-          : `✓ Job #${149 + idx} Active`,
-      })),
-    );
   }
 
   exportReorderSheet(): void {

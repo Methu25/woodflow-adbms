@@ -17,8 +17,8 @@
           <path d="M2 6.5H14M5 1.8V3.8M11 1.8V3.8" stroke="#1685C5" stroke-width="1.4" stroke-linecap="round" />
         </svg>
         <div>
-          <p class="date-label">Fri, 13 Nov 2026</p>
-          <p class="showroom-sub">08:45 AM · Main Showroom</p>
+          <p class="date-label">{{ headerDate }}</p>
+          <p class="showroom-sub">{{ headerTime }}</p>
         </div>
       </div>
 
@@ -27,7 +27,7 @@
           <path d="M8 2.2C5.9 2.2 4.2 3.9 4.2 6V9.2L2.9 10.8V11.6H13.1V10.8L11.8 9.2V6C11.8 3.9 10.1 2.2 8 2.2Z" stroke="#073763" stroke-width="1.4" />
           <path d="M6.5 12.6C6.7 13.4 7.3 13.9 8 13.9C8.7 13.9 9.3 13.4 9.5 12.6" stroke="#073763" stroke-width="1.4" stroke-linecap="round" />
         </svg>
-        <span class="bell-badge">6</span>
+        <span class="bell-badge">{{ lowStockAlertCount() }}</span>
       </a>
 
       <span class="vertical-divider" aria-hidden="true"></span>
@@ -59,7 +59,7 @@
 
   <!-- Module Sub-Navigation Bar -->
   <nav class="module-subnav" aria-label="Finished Furniture Inventory navigation">
-    @for (tab of navTabs; track tab.route) {
+    @for (tab of navTabs(); track tab.route) {
       <a
         [routerLink]="tab.route"
         routerLinkActive="active-tab"
@@ -90,23 +90,29 @@
     </div>
   </div>
 
+  @if (error()) {
+    <div class="alert-banner" role="alert">
+      <span>{{ error() }}</span>
+    </div>
+  }
+
   <!-- Two-Column Layout matching Screen 06 (Left 440px Product & SKU Tag, Right 692px DB & Trigger Log) -->
   <div class="details-grid">
     <!-- Left Column: Showroom Display Item & Printable Floor Price Tag (18:1647) -->
     <aside class="left-tag-panel" aria-labelledby="left-panel-title">
       <div class="panel-header-row">
         <h2 id="left-panel-title">Showroom Display Item &amp; Floor Price Tag</h2>
-        <span class="stock-status-pill" [class.out]="(item()?.currentStock ?? 8) <= 0">
+        <span class="stock-status-pill" [class.out]="(item()?.currentStock ?? 0) <= 0">
           <span class="dot" aria-hidden="true"></span>
-          In Stock ({{ item()?.currentStock ?? 8 }})
+          {{ stockStatusBadgeText() }}
         </span>
       </div>
 
-      <!-- Teak Lounge Showcase Illustration Stage (392x192) -->
+      <!-- Showcase Illustration Stage (392x192) -->
       <div class="showcase-stage">
         <div class="stage-overlay-chips">
           <span class="stage-chip">product_id: #{{ displayProductId() }}</span>
-          <span class="stage-chip">Grade-A Teak</span>
+          <span class="stage-chip">{{ item()?.primaryWoodType ?? 'Timber Spec' }}</span>
         </div>
 
         <svg viewBox="0 0 392 192" fill="none" class="showcase-svg" aria-hidden="true">
@@ -153,10 +159,10 @@
 
         <h3 class="tag-product-title">{{ displayTitle() }}</h3>
         <p class="tag-spec-line">
-          Category: {{ item()?.category ?? 'Living Room' }} ({{ item()?.categoryCode ?? 'CAT-01' }}) · Material: Seasoned Ceylon Teak
+          Category: {{ item()?.category ?? '—' }} ({{ item()?.categoryCode ?? '—' }}) · Material: {{ item()?.primaryWoodType ?? '—' }}
         </p>
         <p class="tag-spec-line">
-          Dimensions: 84&quot; × 32&quot; × 30&quot; · Matte PU Lacquer · 10-Yr Warranty
+          Dimensions: {{ item()?.dimensionsFinish ?? 'Standard Showroom Finish' }}
         </p>
 
         <hr class="tag-divider" />
@@ -168,7 +174,7 @@
           </div>
           <div class="sku-code-box">
             <span class="sku-box-label">SKU CODE</span>
-            <strong class="sku-box-val">{{ item()?.skuCode ?? 'FF-LIV-001' }}</strong>
+            <strong class="sku-box-val">{{ item()?.skuCode ?? '—' }}</strong>
           </div>
         </div>
 
@@ -200,10 +206,20 @@
           type="button"
           class="btn-edit-specs"
           (click)="editItemSpecs()"
-          [disabled]="!permissions.has('inventory.edit')"
+          [disabled]="!item() || !permissions.has('inventory.edit')"
         >
-          Edit Item Specs (v3)
+          Edit Item Specs
         </button>
+        @if (permissions.has('inventory.delete')) {
+          <button
+            type="button"
+            class="btn-edit-specs"
+            (click)="deactivateItem()"
+            [disabled]="!item() || deleting()"
+          >
+            {{ deleting() ? 'Deactivating…' : 'Deactivate SKU' }}
+          </button>
+        }
       </div>
     </aside>
 
@@ -225,20 +241,24 @@
         <div class="kpi-mini-grid">
           <div class="mini-kpi">
             <span class="kpi-label">CURRENT STOCK</span>
-            <strong class="kpi-val">{{ item()?.currentStock ?? 8 }} Units</strong>
-            <span class="kpi-sub green">● Available for POS</span>
+            <strong class="kpi-val">{{ item()?.currentStock ?? 0 }} Units</strong>
+            @if ((item()?.currentStock ?? 0) > 0) {
+              <span class="kpi-sub green">● Available for POS</span>
+            } @else {
+              <span class="kpi-sub muted">● POS Locked (Out of Stock)</span>
+            }
           </div>
 
           <div class="mini-kpi">
             <span class="kpi-label">MIN REORDER LEVEL</span>
-            <strong class="kpi-val">{{ item()?.minReorderLevel ?? 4 }} Units</strong>
+            <strong class="kpi-val">{{ item()?.minReorderLevel ?? 0 }} Units</strong>
             <span class="kpi-sub blue">{{ reorderBufferLabel() }}</span>
           </div>
 
           <div class="mini-kpi">
             <span class="kpi-label">TOTAL FLOOR VALUE</span>
             <strong class="kpi-val">{{ totalFloorValueLabel() }}</strong>
-            <span class="kpi-sub muted">{{ item()?.currentStock ?? 8 }} × {{ formattedPriceShort() }}</span>
+            <span class="kpi-sub muted">{{ item()?.currentStock ?? 0 }} × {{ formattedPriceShort() }}</span>
           </div>
 
           <div class="mini-kpi">
@@ -257,11 +277,11 @@
             </div>
             <div>
               <span class="meta-label">FOREIGN KEY (category_id)</span>
-              <strong class="meta-val">{{ item()?.categoryCode ?? 'CAT-01' }} · {{ item()?.category ?? 'Living Room' }}</strong>
+              <strong class="meta-val">{{ item()?.categoryCode ?? '—' }} · {{ item()?.category ?? '—' }}</strong>
             </div>
             <div>
               <span class="meta-label">SHOWROOM ZONE</span>
-              <strong class="meta-val">{{ item()?.showroomZone ?? 'Ground Floor · Bay A2' }}</strong>
+              <strong class="meta-val">{{ item()?.showroomZone ?? '—' }}</strong>
             </div>
           </div>
 
@@ -269,12 +289,12 @@
 
           <div class="meta-bottom-grid">
             <div>
-              <span class="meta-label">WOOD &amp; UPHOLSTERY GRADE</span>
-              <strong class="meta-val">Seasoned Ceylon Teak · 32D High-Density Foam</strong>
+              <span class="meta-label">WOOD &amp; FINISH SPECIFICATION</span>
+              <strong class="meta-val">{{ item()?.primaryWoodType ?? '—' }} · {{ item()?.dimensionsFinish ?? '—' }}</strong>
             </div>
             <div>
               <span class="meta-label">API ENDPOINT (MEMBER 1 POS LINK)</span>
-              <code class="api-endpoint-code">GET /api/finished-goods/{{ item()?.skuCode ?? 'FF-LIV-001' }}/availability</code>
+              <code class="api-endpoint-code">GET /api/finished-goods/{{ item()?.skuCode ?? '—' }}/availability</code>
             </div>
           </div>
         </div>
@@ -333,6 +353,10 @@
                     <strong class="after-val">{{ row.afterLabel }}</strong>
                   </td>
                   <td class="ref-code">{{ row.reference }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="5" class="ref-code">No stock movements recorded for this SKU yet.</td>
                 </tr>
               }
             </tbody>

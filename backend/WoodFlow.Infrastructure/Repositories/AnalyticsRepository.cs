@@ -153,7 +153,7 @@ public sealed class AnalyticsRepository(Database database) : IAnalyticsRepositor
     {
         await using var conn = await database.OpenAsync(ct);
         await using var cmd = new NpgsqlCommand("""
-            SELECT report_month, material_consumption_cogs, material_purchases_total,
+            SELECT report_month, material_consumption_cogs, retail_cogs, material_purchases_total,
                    labor_payroll_expense, petty_cash_operating_expense, total_operating_expenses
             FROM public.vw_monthly_expense_summary
             WHERE (@fromMonth = '' OR report_month >= @fromMonth)
@@ -175,7 +175,8 @@ public sealed class AnalyticsRepository(Database database) : IAnalyticsRepositor
                 r.GetDecimal(2),
                 r.GetDecimal(3),
                 r.GetDecimal(4),
-                r.GetDecimal(5)
+                r.GetDecimal(5),
+                r.GetDecimal(6)
             ));
         }
         return rows;
@@ -188,7 +189,7 @@ public sealed class AnalyticsRepository(Database database) : IAnalyticsRepositor
         await using var cmd = new NpgsqlCommand("""
             SELECT report_month, pos_invoice_count, custom_payment_count,
                    pos_net_revenue, custom_order_revenue, total_net_revenue,
-                   material_consumption_cogs, labor_payroll_expense, petty_cash_operating_expense,
+                   material_consumption_cogs, retail_cogs, labor_payroll_expense, petty_cash_operating_expense,
                    total_operating_expenses, gross_profit, net_profit
             FROM public.mat_vw_monthly_profit_summary
             WHERE (@fromMonth = '' OR report_month >= @fromMonth)
@@ -216,7 +217,8 @@ public sealed class AnalyticsRepository(Database database) : IAnalyticsRepositor
                 r.GetDecimal(8),
                 r.GetDecimal(9),
                 r.GetDecimal(10),
-                r.GetDecimal(11)
+                r.GetDecimal(11),
+                r.GetDecimal(12)
             ));
         }
         return rows;

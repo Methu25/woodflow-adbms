@@ -52,6 +52,7 @@ public sealed record MonthlyRevenueSummaryDto(
 public sealed record MonthlyExpenseSummaryDto(
     string ReportMonth,
     decimal MaterialConsumptionCogs,
+    decimal RetailCogs,
     decimal MaterialPurchasesTotal,
     decimal LaborPayrollExpense,
     decimal PettyCashOperatingExpense,
@@ -66,11 +67,16 @@ public sealed record MonthlyProfitSummaryDto(
     decimal CustomOrderRevenue,
     decimal TotalNetRevenue,
     decimal MaterialConsumptionCogs,
+    decimal RetailCogs,
     decimal LaborPayrollExpense,
     decimal PettyCashOperatingExpense,
     decimal TotalOperatingExpenses,
     decimal GrossProfit,
     decimal NetProfit
+);
+
+public sealed record AnalyticsRefreshResponseDto(
+    DateTimeOffset RefreshedAtUtc
 );
 
 public sealed record WorkshopProgressSummaryDto(

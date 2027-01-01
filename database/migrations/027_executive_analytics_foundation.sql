@@ -1,6 +1,6 @@
 -- ============================================================================
--- Migration 023: Executive Analytics - Database & Analytics Foundation
--- Built on 022 without modifying operational schemas or audit triggers.
+-- Migration 027: Executive Analytics - Database & Analytics Foundation
+-- Built on 026 without modifying operational schemas or audit triggers.
 -- Adds:
 --   1. Targeted B-tree indexes for date/status/FK analytical queries
 --   2. Read-only analytical views:
@@ -102,6 +102,7 @@ custom_dep AS (
         COALESCE(SUM(deposit_amount) FILTER (WHERE payment_method <> 'CASH'), 0.00) AS custom_non_cash_collections
     FROM public.order_deposits
     WHERE payment_status = 'SUCCEEDED'
+      AND retail_invoice_id IS NULL
     GROUP BY DATE(payment_date AT TIME ZONE 'Asia/Colombo')
 ),
 petty AS (
@@ -170,8 +171,9 @@ pos_ref AS (
 custom_rev AS (
     SELECT
         TO_CHAR(payment_date AT TIME ZONE 'Asia/Colombo', 'YYYY-MM') AS report_month,
-        COUNT(*) AS custom_payment_count,
-        COALESCE(SUM(deposit_amount), 0.00) AS custom_order_revenue
+        COUNT(*) FILTER (WHERE retail_invoice_id IS NULL) AS custom_payment_count,
+        COALESCE(SUM(deposit_amount) FILTER (WHERE retail_invoice_id IS NULL), 0.00) AS custom_order_revenue,
+        COALESCE(SUM(deposit_amount) FILTER (WHERE retail_invoice_id IS NOT NULL), 0.00) AS retail_followup_revenue
     FROM public.order_deposits
     WHERE payment_status = 'SUCCEEDED'
     GROUP BY TO_CHAR(payment_date AT TIME ZONE 'Asia/Colombo', 'YYYY-MM')
@@ -189,11 +191,13 @@ SELECT
     COALESCE(pi.voided_or_refunded_count, 0) AS voided_or_refunded_count,
     COALESCE(pi.pos_gross_revenue, 0.00) AS pos_gross_revenue,
     COALESCE(pr.pos_refunds_amount, 0.00) AS pos_refunds_amount,
-    GREATEST(0.00, COALESCE(pi.pos_gross_revenue, 0.00) - COALESCE(pr.pos_refunds_amount, 0.00)) AS pos_net_revenue,
+    (GREATEST(0.00, COALESCE(pi.pos_gross_revenue, 0.00) - COALESCE(pr.pos_refunds_amount, 0.00))
+     + COALESCE(cr.retail_followup_revenue, 0.00)) AS pos_net_revenue,
     COALESCE(pi.pos_discounts_granted, 0.00) AS pos_discounts_granted,
     COALESCE(cr.custom_payment_count, 0) AS custom_payment_count,
     COALESCE(cr.custom_order_revenue, 0.00) AS custom_order_revenue,
     (GREATEST(0.00, COALESCE(pi.pos_gross_revenue, 0.00) - COALESCE(pr.pos_refunds_amount, 0.00))
+     + COALESCE(cr.retail_followup_revenue, 0.00)
      + COALESCE(cr.custom_order_revenue, 0.00)) AS total_net_revenue
 FROM all_months m
 LEFT JOIN pos_inv pi ON pi.report_month = m.report_month

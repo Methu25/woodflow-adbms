@@ -13,9 +13,8 @@ public sealed class AnalyticsController(AnalyticsService service) : ControllerBa
     [HttpGet("dashboard")]
     public async Task<IActionResult> GetDashboard(
         [FromQuery] int months = 6,
-        [FromQuery] bool refresh = false,
         CancellationToken ct = default) =>
-        Ok(await service.GetDashboardAsync(months, refresh, ct));
+        Ok(await service.GetDashboardAsync(months, ct));
 
     [HttpGet("daily-cash")]
     public async Task<IActionResult> GetDailyCash(
@@ -68,18 +67,21 @@ public sealed class AnalyticsController(AnalyticsService service) : ControllerBa
         [FromQuery] string? fromMonth = null,
         [FromQuery] string? toMonth = null,
         [FromQuery] int limit = 12,
-        [FromQuery] bool refresh = false,
         CancellationToken ct = default)
     {
         if (!ValidateMonthRange(fromMonth, toMonth, out var error))
             return BadRequest(new { message = error });
 
-        return Ok(await service.GetMonthlyProfitAsync(fromMonth, toMonth, limit, refresh, ct));
+        return Ok(await service.GetMonthlyProfitAsync(fromMonth, toMonth, limit, ct));
     }
 
     [HttpGet("workshop-progress")]
     public async Task<IActionResult> GetWorkshopProgress(CancellationToken ct = default) =>
         Ok(await service.GetWorkshopProgressAsync(ct));
+
+    [HttpPost("refresh")]
+    public async Task<IActionResult> Refresh(CancellationToken ct = default) =>
+        Ok(await service.RefreshMaterializedViewsAsync(ct));
 
     private static bool ValidateMonthRange(string? fromMonth, string? toMonth, out string? error)
     {

@@ -7,16 +7,10 @@ namespace WoodFlow.Application.Services;
 public sealed partial class AnalyticsService(IAnalyticsRepository repository, TimeProvider timeProvider)
 {
     private static readonly TimeSpan ColomboOffset = TimeSpan.FromHours(5.5);
-    private static readonly TimeSpan MatviewRefreshTtl = TimeSpan.FromSeconds(60);
 
-    private readonly SemaphoreSlim _refreshLock = new(1, 1);
-    private DateTimeOffset _lastMatviewRefreshUtc = DateTimeOffset.MinValue;
-
-    public async Task<ExecutiveDashboardDto> GetDashboardAsync(int months, bool forceRefresh, CancellationToken ct)
+    public async Task<ExecutiveDashboardDto> GetDashboardAsync(int months, CancellationToken ct)
     {
         var clampedMonths = Math.Clamp(months, 1, 24);
-        await EnsureMatviewFreshAsync(forceRefresh, ct);
-
         var colomboNow = timeProvider.GetUtcNow().ToOffset(ColomboOffset);
         var today = DateOnly.FromDateTime(colomboNow.DateTime);
         var currentMonth = $"{colomboNow.Year:D4}-{colomboNow.Month:D2}";
@@ -27,7 +21,7 @@ public sealed partial class AnalyticsService(IAnalyticsRepository repository, Ti
         var workshop = await repository.GetWorkshopProgressAsync(ct);
 
         var currentProfit = trends.FirstOrDefault(m => m.ReportMonth == currentMonth)
-            ?? new MonthlyProfitSummaryDto(currentMonth, 0, 0, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m);
+            ?? new MonthlyProfitSummaryDto(currentMonth, 0, 0, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m);
 
         return new ExecutiveDashboardDto(
             today,
@@ -58,40 +52,21 @@ public sealed partial class AnalyticsService(IAnalyticsRepository repository, Ti
         string? fromMonth, string? toMonth, int limit, CancellationToken ct) =>
         repository.GetMonthlyExpensesAsync(fromMonth, toMonth, Math.Clamp(limit, 1, 60), ct);
 
-    public async Task<IReadOnlyList<MonthlyProfitSummaryDto>> GetMonthlyProfitAsync(
-        string? fromMonth, string? toMonth, int limit, bool forceRefresh, CancellationToken ct)
-    {
-        await EnsureMatviewFreshAsync(forceRefresh, ct);
-        return await repository.GetMonthlyProfitAsync(fromMonth, toMonth, Math.Clamp(limit, 1, 60), ct);
-    }
+    public Task<IReadOnlyList<MonthlyProfitSummaryDto>> GetMonthlyProfitAsync(
+        string? fromMonth, string? toMonth, int limit, CancellationToken ct) =>
+        repository.GetMonthlyProfitAsync(fromMonth, toMonth, Math.Clamp(limit, 1, 60), ct);
 
     public Task<WorkshopProgressSummaryDto> GetWorkshopProgressAsync(CancellationToken ct) =>
         repository.GetWorkshopProgressAsync(ct);
 
+    public async Task<AnalyticsRefreshResponseDto> RefreshMaterializedViewsAsync(CancellationToken ct)
+    {
+        await repository.RefreshMaterializedViewsAsync(ct);
+        return new AnalyticsRefreshResponseDto(timeProvider.GetUtcNow());
+    }
+
     public static bool IsValidMonth(string? value) =>
         string.IsNullOrWhiteSpace(value) || MonthRegex().IsMatch(value.Trim());
-
-    private async Task EnsureMatviewFreshAsync(bool force, CancellationToken ct)
-    {
-        var now = timeProvider.GetUtcNow();
-        if (!force && now - _lastMatviewRefreshUtc < MatviewRefreshTtl)
-            return;
-
-        await _refreshLock.WaitAsync(ct);
-        try
-        {
-            now = timeProvider.GetUtcNow();
-            if (!force && now - _lastMatviewRefreshUtc < MatviewRefreshTtl)
-                return;
-
-            await repository.RefreshMaterializedViewsAsync(ct);
-            _lastMatviewRefreshUtc = timeProvider.GetUtcNow();
-        }
-        finally
-        {
-            _refreshLock.Release();
-        }
-    }
 
     [GeneratedRegex(@"^\d{4}-(0[1-9]|1[0-2])$")]
     private static partial Regex MonthRegex();

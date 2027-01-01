@@ -47,6 +47,7 @@ export interface MonthlyProfitSummary {
   customOrderRevenue: number;
   totalNetRevenue: number;
   materialConsumptionCogs: number;
+  retailCogs: number;
   laborPayrollExpense: number;
   pettyCashOperatingExpense: number;
   totalOperatingExpenses: number;
@@ -86,11 +87,13 @@ export class AnalyticsService {
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_URL);
 
-  getDashboard(months = 6, refresh = false): Observable<ExecutiveDashboard> {
-    const params = new HttpParams()
-      .set('months', months)
-      .set('refresh', refresh);
+  getDashboard(months = 6): Observable<ExecutiveDashboard> {
+    const params = new HttpParams().set('months', months);
     return this.http.get<ExecutiveDashboard>(`${this.api}/analytics/dashboard`, { params });
+  }
+
+  refreshAnalytics(): Observable<{ refreshedAtUtc: string }> {
+    return this.http.post<{ refreshedAtUtc: string }>(`${this.api}/analytics/refresh`, {});
   }
 
   getDailyCash(from?: string, to?: string, limit = 14): Observable<DailyCashSummary[]> {

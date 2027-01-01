@@ -1,7 +1,7 @@
 import { CommonModule, DecimalPipe } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { catchError, finalize, forkJoin, of } from 'rxjs';
+import { catchError, finalize, forkJoin, of, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import {
   AnalyticsService,
@@ -98,11 +98,20 @@ export class DashboardComponent implements OnInit {
     this.loading.set(true);
     this.error.set(null);
 
-    forkJoin({
-      dash: this.analytics.getDashboard(this.monthsWindow(), forceRefresh),
+    const data$ = forkJoin({
+      dash: this.analytics.getDashboard(this.monthsWindow()),
       cash: this.analytics.getDailyCash(this.cashFrom() || undefined, this.cashTo() || undefined, 14),
       outstanding: this.analytics.getCustomerOutstanding(this.customerSearch() || undefined, 25),
-    })
+    });
+
+    const request$ = forceRefresh
+      ? this.auth.refreshCsrf().pipe(
+          switchMap(() => this.analytics.refreshAnalytics()),
+          switchMap(() => data$),
+        )
+      : data$;
+
+    request$
       .pipe(
         catchError((err) => {
           this.error.set(err?.error?.message ?? 'Unable to load executive analytics right now.');
@@ -150,6 +159,7 @@ export class DashboardComponent implements OnInit {
   }
 
   barHeightPct(value: number): number {
+    if (!value) return 0;
     const max = this.maxTrendValue();
     return Math.min(100, Math.max(4, Math.round((Math.abs(value) / max) * 100)));
   }

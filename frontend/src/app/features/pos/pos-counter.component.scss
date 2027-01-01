@@ -23,5 +23,16 @@
 .btn-add-bill:hover { background: #075b91; }
 .btn-out-stock { background: #e2e8f0; color: #64748b; }
 .btn-out-stock:hover { background: #cbd5e1; color: #334155; }
+.order-type-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; padding: 12px 16px; background: #fff; border: 1px solid #cfe2f3; border-radius: 14px; box-shadow: 0 2px 8px rgba(16, 45, 80, .04); }
+.order-type-copy { min-width: 0; }
+.order-type-kicker { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #1685c5; }
+.order-type-hint { margin: 2px 0 0; font-size: 12px; color: #526b85; }
+.order-type-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.btn-order-type { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 9px; font: inherit; font-size: 12.5px; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.btn-retail-order { background: #eaf3fc; border: 1.5px solid #1685c5; color: #073763; }
+.btn-retail-order.active, .btn-retail-order:hover { background: #1685c5; color: #fff; }
+.btn-custom-order { background: #fff; border: 1.5px solid #073763; color: #073763; }
+.btn-custom-order:hover { background: #073763; color: #fff; }
+.order-empty-note { margin: 12px 0; text-align: center; font-size: 12px; color: #526b85; }
 @media (max-width: 1080px) { .pos-workspace { grid-template-columns: 1fr; } }
 @media (max-width: 680px) { .pos-product-grid { grid-template-columns: 1fr; } }

@@ -152,7 +152,10 @@ public sealed class CustomOrderPaymentService(
         }
     }
 
-    public static (string Status, string? ShareUrl, string Notice) BuildWhatsAppPayload(CustomOrderPaymentReceiptDto receipt)
+    public static (string Status, string? ShareUrl, string Notice) BuildWhatsAppPayload(
+        CustomOrderPaymentReceiptDto receipt,
+        DateOnly? nextDueDate = null,
+        decimal? nextDueAmount = null)
     {
         var rawNumber = !string.IsNullOrWhiteSpace(receipt.CustomerWhatsapp)
             ? receipt.CustomerWhatsapp
@@ -177,12 +180,40 @@ public sealed class CustomOrderPaymentService(
             _ => "Cash"
         };
 
-        var payKind = receipt.RemainingBalance <= 0m ? "full payment" : "advance payment";
+        var isInstallmentPlan = string.Equals(receipt.PaymentPlan, "INSTALLMENTS", StringComparison.OrdinalIgnoreCase)
+            || receipt.PaymentType is "INSTALLMENT" or "FINAL_SETTLEMENT";
+
+        var payKind = receipt.PaymentType switch
+        {
+            "FULL_PAYMENT" => "Full Payment",
+            "FINAL_SETTLEMENT" => "Installment Final Settlement",
+            "INSTALLMENT" => "Installment Payment",
+            _ when isInstallmentPlan => "Installment Initial Payment",
+            _ => receipt.RemainingBalance <= 0m ? "Full Payment" : "Advance Payment"
+        };
+
+        var planLabel = isInstallmentPlan ? "Installment Plan" : "Standard Custom Order";
+        var nextLine = nextDueDate.HasValue && nextDueAmount.HasValue && nextDueAmount.Value > 0m && receipt.RemainingBalance > 0m
+            ? $"\nNext Installment Due: Rs. {nextDueAmount.Value:N2} on {nextDueDate.Value:yyyy-MM-dd}"
+            : string.Empty;
+        var workshopLine = !string.IsNullOrWhiteSpace(receipt.LinkedJobTicketNo)
+            ? $"\nWorkshop Ticket: {receipt.LinkedJobTicketNo}"
+            : string.Empty;
+
         var text =
-            $"Dear {receipt.CustomerName}, thank you for your {payKind} of Rs. {receipt.AmountPaid:N2} ({methodLabel}) " +
-            $"for WoodFlow Custom Order {receipt.OrderNumber}. Receipt: {receipt.ReceiptNumber}. " +
-            $"Order Total: Rs. {receipt.FinalOrderTotal:N2}. Remaining Balance: Rs. {receipt.RemainingBalance:N2}. " +
-            $"Workshop Ticket: {receipt.LinkedJobTicketNo ?? "Pending"}.";
+            $"Wimalasiri Furniture — WoodFlow Payment Receipt\n" +
+            $"Hi {receipt.CustomerName}, we received your {payKind.ToLowerInvariant()} of Rs. {receipt.AmountPaid:N2} ({methodLabel}) for order {receipt.OrderNumber}.\n\n" +
+            $"Receipt No: {receipt.ReceiptNumber}\n" +
+            $"Payment Plan: {planLabel}\n" +
+            $"Payment Type: {payKind}\n" +
+            $"Payment Method: {methodLabel}\n" +
+            $"Payment Date: {receipt.PaymentDate:yyyy-MM-dd HH:mm}\n" +
+            $"Amount Received: Rs. {receipt.AmountPaid:N2}\n" +
+            $"Order Total: Rs. {receipt.FinalOrderTotal:N2}\n" +
+            $"Remaining Balance: Rs. {receipt.RemainingBalance:N2}" +
+            nextLine +
+            workshopLine +
+            "\nThank you!";
 
         var url = $"https://wa.me/{digits}?text={Uri.EscapeDataString(text)}";
         return ("READY", url, "WhatsApp receipt prepared via Member 10 compatible link format.");

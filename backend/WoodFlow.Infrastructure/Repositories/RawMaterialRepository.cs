@@ -1,4 +1,5 @@
 using Npgsql;
+using NpgsqlTypes;
 using WoodFlow.Application.Interfaces;
 using WoodFlow.Domain;
 
@@ -17,9 +18,49 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
         {
             if (_schemaInitialized) return;
 
+            const string existsSql = """
+                SELECT
+                    to_regclass('public.suppliers') IS NOT NULL
+                    AND to_regclass('public.material_suppliers') IS NOT NULL
+                    AND to_regclass('public.raw_material_receipts') IS NOT NULL
+                    AND to_regclass('public.raw_material_consumptions') IS NOT NULL
+                    AND to_regclass('public.raw_material_stock_alerts') IS NOT NULL
+                    AND EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'raw_materials'
+                          AND column_name = 'category'
+                    );
+                """;
+
+            await using (var existsCmd = new NpgsqlCommand(existsSql, connection))
+            {
+                var alreadyMigrated = (bool)(await existsCmd.ExecuteScalarAsync(ct))!;
+                if (alreadyMigrated)
+                {
+                    await SeedReferenceMaterialsIfMissingAsync(connection, ct);
+                    _schemaInitialized = true;
+                    return;
+                }
+            }
+
             const string sql = """
-                ALTER TABLE public.raw_materials
-                    ALTER COLUMN material_name TYPE VARCHAR(120);
+                DO $$
+                BEGIN
+                    IF EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'raw_materials'
+                          AND column_name = 'material_name'
+                          AND character_maximum_length IS NOT NULL
+                          AND character_maximum_length < 120
+                    ) THEN
+                        ALTER TABLE public.raw_materials
+                            ALTER COLUMN material_name TYPE VARCHAR(120);
+                    END IF;
+                END $$;
 
                 ALTER TABLE public.raw_materials
                     ADD COLUMN IF NOT EXISTS category VARCHAR(50) NOT NULL DEFAULT 'Timber',
@@ -207,7 +248,7 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
         r.IsDBNull(9) ? null : r.GetString(9),
         r.GetBoolean(10),
         r.GetFieldValue<DateTimeOffset>(11),
-        r.GetFieldValue<DateTimeOffset>(12)
+        r.IsDBNull(12) ? DateTimeOffset.UtcNow : r.GetFieldValue<DateTimeOffset>(12)
     );
 
     private const string MaterialSelect = """
@@ -231,10 +272,10 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
             """;
 
         await using var cmd = new NpgsqlCommand(sql, connection);
-        cmd.Parameters.AddWithValue("includeInactive", includeInactive);
-        cmd.Parameters.AddWithValue("category", (object?)category ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("search", (object?)search ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("searchPattern", string.IsNullOrWhiteSpace(search) ? DBNull.Value : $"%{search.Trim()}%");
+        cmd.Parameters.AddWithValue("includeInactive", NpgsqlDbType.Boolean, includeInactive);
+        cmd.Parameters.AddWithValue("category", NpgsqlDbType.Text, (object?)category ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("search", NpgsqlDbType.Text, (object?)search ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("searchPattern", NpgsqlDbType.Text, string.IsNullOrWhiteSpace(search) ? DBNull.Value : $"%{search.Trim()}%");
 
         var list = new List<RawMaterial>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -301,7 +342,7 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
                 cmd.Parameters.AddWithValue("reorder", material.ReorderLevel);
                 cmd.Parameters.AddWithValue("cost", material.UnitCost);
                 cmd.Parameters.AddWithValue("loc", material.StorageLocation);
-                cmd.Parameters.AddWithValue("notes", (object?)material.Notes ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("notes", NpgsqlDbType.Text, (object?)material.Notes ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("active", material.IsActive);
                 cmd.Parameters.AddWithValue("updated", material.UpdatedAt);
                 cmd.Parameters.AddWithValue("created", material.CreatedAt);
@@ -359,7 +400,7 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
         cmd.Parameters.AddWithValue("reorder", material.ReorderLevel);
         cmd.Parameters.AddWithValue("cost", material.UnitCost);
         cmd.Parameters.AddWithValue("loc", material.StorageLocation);
-        cmd.Parameters.AddWithValue("notes", (object?)material.Notes ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("notes", NpgsqlDbType.Text, (object?)material.Notes ?? DBNull.Value);
         cmd.Parameters.AddWithValue("active", material.IsActive);
         cmd.Parameters.AddWithValue("updated", material.UpdatedAt);
         cmd.Parameters.AddWithValue("id", material.MaterialId);
@@ -432,12 +473,12 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
             {
                 insCmd.Parameters.AddWithValue("grn", grnNumber);
                 insCmd.Parameters.AddWithValue("mId", materialId);
-                insCmd.Parameters.AddWithValue("sId", (object?)supplierId ?? DBNull.Value);
+                insCmd.Parameters.AddWithValue("sId", NpgsqlDbType.Integer, (object?)supplierId ?? DBNull.Value);
                 insCmd.Parameters.AddWithValue("qty", quantityReceived);
                 insCmd.Parameters.AddWithValue("cost", unitCost);
                 insCmd.Parameters.AddWithValue("moist", moisturePct);
                 insCmd.Parameters.AddWithValue("recBy", receivedBy);
-                insCmd.Parameters.AddWithValue("notes", (object?)notes ?? DBNull.Value);
+                insCmd.Parameters.AddWithValue("notes", NpgsqlDbType.Text, (object?)notes ?? DBNull.Value);
                 insCmd.Parameters.AddWithValue("recAt", receivedAt);
                 receiptId = Convert.ToInt32(await insCmd.ExecuteScalarAsync(ct));
             }
@@ -594,7 +635,7 @@ public sealed class RawMaterialRepository(Database database) : IRawMaterialRepos
                 insCmd.Parameters.AddWithValue("qty", quantityIssued);
                 insCmd.Parameters.AddWithValue("cost", unitCost);
                 insCmd.Parameters.AddWithValue("artisan", artisanName);
-                insCmd.Parameters.AddWithValue("notes", (object?)notes ?? DBNull.Value);
+                insCmd.Parameters.AddWithValue("notes", NpgsqlDbType.Text, (object?)notes ?? DBNull.Value);
                 insCmd.Parameters.AddWithValue("issued", issuedAt);
                 consId = Convert.ToInt32(await insCmd.ExecuteScalarAsync(ct));
             }

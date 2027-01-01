@@ -12,20 +12,20 @@ public sealed class CustomOrderPaymentRepository(Database database) : ICustomOrd
         SELECT
             d.deposit_id,
             COALESCE(d.receipt_number, 'RCP-' || d.deposit_id::text) AS receipt_number,
-            co.order_id,
-            co.order_number,
-            COALESCE(co.quotation_id, 0) AS quotation_id,
-            COALESCE(q.quotation_number, co.order_number) AS quotation_number,
+            COALESCE(co.order_id, 0) AS order_id,
+            COALESCE(co.order_number, si.invoice_number, ia.retail_order_number, ia.agreement_number, 'ORD-' || d.deposit_id::text) AS order_number,
+            COALESCE(co.quotation_id, ia.quotation_id, 0) AS quotation_id,
+            COALESCE(q.quotation_number, co.order_number, si.invoice_number, ia.agreement_number) AS quotation_number,
             c.full_name AS customer_name,
             c.phone_number AS customer_phone,
             c.whatsapp_number AS customer_whatsapp,
-            co.agreed_price,
+            COALESCE(co.agreed_price, ia.final_installment_total, d.deposit_amount) AS final_order_total,
             d.deposit_amount,
-            co.remaining_balance,
+            COALESCE(ia.remaining_balance, co.remaining_balance, 0.00) AS remaining_balance,
             d.payment_method,
             d.payment_type,
             d.payment_status,
-            co.order_status,
+            COALESCE(co.order_status, si.invoice_status, ia.agreement_status, 'CONFIRMED') AS order_status,
             d.reference_number,
             d.payment_date,
             d.received_by,
@@ -36,11 +36,14 @@ public sealed class CustomOrderPaymentRepository(Database database) : ICustomOrd
             pj.job_ticket_no,
             pj.current_stage,
             d.whatsapp_status,
-            d.whatsapp_share_url
+            d.whatsapp_share_url,
+            COALESCE(co.payment_plan, CASE WHEN d.agreement_id IS NOT NULL THEN 'INSTALLMENTS' ELSE 'FULL' END) AS payment_plan
         FROM public.order_deposits d
-        JOIN public.custom_orders co ON co.order_id = d.order_id
-        JOIN public.customers c ON c.customer_id = co.customer_id
-        LEFT JOIN public.custom_quotations q ON q.quotation_id = co.quotation_id
+        LEFT JOIN public.custom_orders co ON co.order_id = d.order_id
+        LEFT JOIN public.installment_agreements ia ON ia.agreement_id = d.agreement_id
+        LEFT JOIN public.showroom_invoices si ON si.invoice_id = ia.retail_invoice_id
+        JOIN public.customers c ON c.customer_id = COALESCE(co.customer_id, ia.customer_id)
+        LEFT JOIN public.custom_quotations q ON q.quotation_id = COALESCE(co.quotation_id, ia.quotation_id)
         LEFT JOIN public.users u ON u.user_id = d.received_by
         LEFT JOIN public.production_jobs pj ON pj.order_id = co.order_id
         """;
@@ -218,6 +221,7 @@ public sealed class CustomOrderPaymentRepository(Database database) : ICustomOrd
             WhatsappStatus: r.GetString(25),
             WhatsappShareUrl: r.IsDBNull(26) ? null : r.GetString(26),
             WhatsappNotice: null,
-            WasDuplicate: false);
+            WasDuplicate: false,
+            PaymentPlan: r.IsDBNull(27) ? null : r.GetString(27));
     }
 }

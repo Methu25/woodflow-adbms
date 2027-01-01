@@ -23,17 +23,23 @@
           <path d="M2 6.5H14M5 1.8V3.8M11 1.8V3.8" stroke="#1685C5" stroke-width="1.4" stroke-linecap="round" />
         </svg>
         <div>
-          <p class="date-label">Fri, 13 Nov 2026</p>
-          <p class="showroom-sub">14:22 PM · Till #01 open</p>
+          <p class="date-label">{{ now | date:'EEE, dd MMM yyyy' }}</p>
+          <p class="showroom-sub">{{ now | date:'hh:mm a' }} · Till #01</p>
         </div>
       </div>
 
-      <a class="notification-bell" routerLink="/pos/till-closing" title="Till Closing">
+      <a
+        class="notification-bell"
+        [routerLink]="isOwner() ? '/users/notifications' : '/pos/till-closing'"
+        [title]="isOwner() ? 'Owner Notifications' : 'Till Closing'"
+      >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M8 2.2C5.9 2.2 4.2 3.9 4.2 6V9.2L2.9 10.8V11.6H13.1V10.8L11.8 9.2V6C11.8 3.9 10.1 2.2 8 2.2Z" stroke="#073763" stroke-width="1.4" />
           <path d="M6.5 12.6C6.7 13.4 7.3 13.9 8 13.9C8.7 13.9 9.3 13.4 9.5 12.6" stroke="#073763" stroke-width="1.4" stroke-linecap="round" />
         </svg>
-        <span class="bell-badge">3</span>
+        @if (bellCount() > 0) {
+          <span class="bell-badge">{{ bellCount() }}</span>
+        }
       </a>
 
       <span class="vertical-divider" aria-hidden="true"></span>
@@ -43,7 +49,7 @@
           <p class="profile-name">{{ cashierName() }}</p>
           <p class="profile-role">{{ cashierRole() }}</p>
         </div>
-        <img class="profile-avatar-img" src="/assets/pos/cashier-avatar.png" alt="Cashier profile" />
+        <div class="profile-avatar" aria-hidden="true">{{ cashierInitials() }}</div>
       </div>
     </div>
   </header>
@@ -103,7 +109,7 @@
         </div>
 
         <button type="button" class="date-filter-btn" (click)="toggleDateFilter()">
-          📅 {{ filterTodayOnly() ? '13 Nov 2026' : 'All Dates (13 Nov)' }}
+          📅 {{ filterTodayOnly() ? (now | date:'dd MMM yyyy') : 'All Dates' }}
         </button>
 
         @for (mode of paymentFilters; track mode) {
@@ -131,6 +137,13 @@
             </tr>
           </thead>
           <tbody>
+            @if (pagedInvoices().length === 0) {
+              <tr>
+                <td colspan="6" style="text-align: center; padding: 32px; color: #64748b;">
+                  No counter invoices recorded in PostgreSQL for the current filter. Create a sale on Counter POS (/pos) to see it here.
+                </td>
+              </tr>
+            }
             @for (inv of pagedInvoices(); track inv.invoiceId) {
               <tr
                 [class.selected-row]="selectedInvoice()?.invoiceId === inv.invoiceId"
@@ -155,10 +168,13 @@
         </table>
 
         <div class="table-footer">
-          <span>Showing 1–{{ pagedInvoices().length }} of {{ totalCount() }} invoices · Today &amp; yesterday</span>
+          <span>Showing {{ pagedInvoices().length }} of {{ invoices().length }} matching ({{ totalCount() }} total in DB)</span>
           <div class="page-btns">
-            <button type="button" class="pg-btn" [class.active]="currentPage() === 1" (click)="currentPage.set(1)">1</button>
-            <button type="button" class="pg-btn" [class.active]="currentPage() === 2" (click)="currentPage.set(2)">2</button>
+            <button type="button" class="pg-btn" [disabled]="currentPage() <= 1" (click)="goToPage(currentPage() - 1)">‹</button>
+            @for (page of pageNumbers(); track page) {
+              <button type="button" class="pg-btn" [class.active]="currentPage() === page" (click)="goToPage(page)">{{ page }}</button>
+            }
+            <button type="button" class="pg-btn" [disabled]="currentPage() >= totalPages()" (click)="goToPage(currentPage() + 1)">›</button>
           </div>
         </div>
       </div>
@@ -201,7 +217,12 @@
         <div class="det-lines-box">
           @for (item of sel.items; track item.itemId) {
             <div class="det-line-row">
-              <span>{{ item.quantity }}× {{ item.itemName }}</span>
+              <span>
+                {{ item.quantity }}× {{ item.itemName }}
+                @if (item.isRefunded) {
+                  <strong style="color: #dc2626; font-size: 10.5px;">(Refunded)</strong>
+                }
+              </span>
               <span>{{ formatWhole(item.subtotal) }}</span>
             </div>
           }
@@ -216,12 +237,28 @@
         <div class="det-pay-box">
           <p class="det-pay-sub">
             Payment: {{ sel.paymentModeLabel }} ({{ formatWhole(sel.cashReceived) }} · Change {{ formatWhole(sel.changeDue) }})
+            @if (sel.hasProofImage && sel.proofUrl) {
+              · <a [href]="sel.proofUrl" target="_blank" rel="noopener" style="color: #075b91; font-weight: 700;">Proof ↗</a>
+            }
           </p>
           <div class="det-net-row">
-            <span>Net Total Paid</span>
+            <span>{{ (sel.extraDepositCount ?? 0) > 0 ? 'Initial Advance Paid' : 'Net Total Paid' }}</span>
             <strong>{{ formatWhole(sel.totalAmount) }}</strong>
           </div>
+          @if ((sel.extraDepositCount ?? 0) > 0) {
+            <div class="det-net-row" style="margin-top: 4px; font-size: 12px;">
+              <span>Cumulative Paid (+{{ sel.extraDepositCount }} Full Payments receipt{{ sel.extraDepositCount === 1 ? '' : 's' }})</span>
+              <strong style="color: #15803d;">{{ formatCurrency(cumulativePaid(sel)) }}</strong>
+            </div>
+          }
         </div>
+
+        @if (sel.linkedInstallmentAgreementNumber) {
+          <div class="dlg-card" style="background: #eff6ff; border-color: #93c5fd;">
+            <p class="dlg-section-title" style="color: #1e40af; font-size: 12px;">Active Installment Plan: {{ sel.linkedInstallmentAgreementNumber }}</p>
+            <p class="dlg-sub" style="color: #1e3a8a;">Direct void/refund is blocked while an installment agreement is active. Cancel it in <a routerLink="/installments" style="color: #075b91; font-weight: 700;">Installment Payments</a> first.</p>
+          </div>
+        }
 
         <button type="button" class="btn-reprint" (click)="showReprintDialog.set(true)">
           🖨 Reprint Invoice
@@ -230,18 +267,21 @@
         <button
           type="button"
           class="btn-void-outline"
-          [disabled]="sel.invoiceStatus === 'VOIDED' || sel.invoiceStatus === 'REFUNDED'"
+          [disabled]="!hasRefundableItems(sel)"
           (click)="openMultiStepVoid()"
         >
           🔒 Void / Refund Invoice (Owner Only)
         </button>
 
         <!-- Inline Confirm Void / Refund Box (Matches Screen 02 right bottom card) -->
-        @if (sel.invoiceStatus !== 'VOIDED' && sel.invoiceStatus !== 'REFUNDED') {
+        @if (hasRefundableItems(sel)) {
           <div class="void-inline-box">
             <p class="void-inline-title">⚠ Confirm Void / Refund</p>
             <p class="void-inline-sub">
               Owner authorization required to void invoice #{{ sel.invoiceNumber }} and restore {{ selectedUnitsCount() }} unit(s) to stock.
+              @if ((sel.extraDepositCount ?? 0) > 0) {
+                Full void refunds cumulative Rs. {{ cumulativePaid(sel) | number:'1.2-2' }}.
+              }
             </p>
 
             <label>Owner Security PIN</label>
@@ -340,7 +380,7 @@
         <button
           type="button"
           class="btn-void-outline"
-          [disabled]="drawerInv.invoiceStatus === 'VOIDED' || drawerInv.invoiceStatus === 'REFUNDED'"
+          [disabled]="!hasRefundableItems(drawerInv)"
           (click)="showDetailDrawer.set(false); openMultiStepVoid()"
         >
           Void / Refund (Owner Only)
@@ -371,16 +411,23 @@
       </div>
 
       <div class="dlg-card" style="background: #f1f5f9;">
-        <p class="dlg-section-title" style="font-size: 12px;">Step 1 — Selected Items to Void / Return</p>
+        <p class="dlg-section-title" style="font-size: 12px;">
+          Step 1 — Selected Items to Void / Return
+          @if ((vInv.extraDepositCount ?? 0) > 0) {
+            <span style="color: #b45309;">(Full Void Only — extra Full Payments receipts exist)</span>
+          }
+        </p>
         @for (line of vInv.items; track line.itemId) {
-          <label class="item-check-row">
+          <label class="item-check-row" [style.opacity]="line.isRefunded ? '0.55' : '1'">
             <span>
               <input
                 type="checkbox"
+                [disabled]="line.isRefunded || (vInv.extraDepositCount ?? 0) > 0"
                 [checked]="selectedVoidItemIds().includes(line.itemId)"
                 (change)="toggleVoidItemSelection(line.itemId)"
               />
-              {{ line.quantity }}x {{ line.itemName }} (Restore +{{ line.quantity }} unit)
+              {{ line.quantity }}x {{ line.itemName }}
+              {{ line.isRefunded ? '(Already refunded)' : '(Restore +' + line.quantity + ' unit)' }}
             </span>
             <strong>{{ formatCurrency(line.subtotal) }}</strong>
           </label>

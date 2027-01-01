@@ -91,9 +91,14 @@ public sealed class PermissionTests
     [Fact]
     public void CatalogContainsOnlyBusinessKeysAndSensibleActionDependencies()
     {
-        Assert.Equal(6, PermissionCatalog.Modules.Count);
+        Assert.Equal(8, PermissionCatalog.Modules.Count);
         Assert.True(PermissionService.Valid([]));
         Assert.True(PermissionService.Valid(PermissionCatalog.Keys.ToArray()));
+        Assert.True(PermissionService.Valid(["installments.view", "installments.create"]));
+        Assert.True(PermissionService.Valid(["full_payments.view", "full_payments.create"]));
+        Assert.False(PermissionService.Valid(["installments.create"]));
+        Assert.False(PermissionService.Valid(["installments.edit"]));
+        Assert.False(PermissionService.Valid(["full_payments.delete"]));
         Assert.False(PermissionService.Valid(["inventory.edit"]));
         Assert.False(PermissionService.Valid(["sales.delete"]));
         Assert.False(PermissionService.Valid(["security.edit"]));

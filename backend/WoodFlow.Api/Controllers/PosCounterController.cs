@@ -12,15 +12,26 @@ namespace WoodFlow.Api.Controllers;
 [Route("api/pos")]
 [Route("api/v1/pos")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class PosCounterController(CounterReceiptService service) : ControllerBase
+public sealed class PosCounterController(
+    CounterReceiptService service,
+    PermissionService? permissionService = null,
+    IConfiguration? configuration = null) : ControllerBase
 {
+    private const long MaxProofBytes = 5 * 1024 * 1024;
+    private static readonly Dictionary<string, string> AllowedProofMimeToExt = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["image/png"] = ".png",
+        ["image/jpeg"] = ".jpg",
+        ["image/webp"] = ".webp"
+    };
+
     [Authorize(Policy = "sales.view")]
     [HttpGet("context")]
     public async Task<ActionResult<PosCounterContextResponseDto>> GetContext(
         CancellationToken ct,
         string? category = null,
         string? search = null) =>
-        Ok(await service.GetCounterContextAsync(category, search, ct));
+        Ok(await service.GetCounterContextAsync(category, search, IsOwner, await CanEditSalesAsync(ct), ct));
 
     [Authorize(Policy = "sales.view")]
     [HttpGet("products")]
@@ -29,7 +40,7 @@ public sealed class PosCounterController(CounterReceiptService service) : Contro
         string? category = null,
         string? search = null)
     {
-        var context = await service.GetCounterContextAsync(category, search, ct);
+        var context = await service.GetCounterContextAsync(category, search, IsOwner, await CanEditSalesAsync(ct), ct);
         return Ok(context.Products);
     }
 
@@ -45,6 +56,54 @@ public sealed class PosCounterController(CounterReceiptService service) : Contro
     [RequestSizeLimit(8192)]
     public async Task<IActionResult> CreateCustomer(CreatePosCustomerRequest request, CancellationToken ct) =>
         MapResult(await service.CreateCustomerAsync(request, ct), created: true);
+
+    [Authorize(Policy = "sales.create")]
+    [HttpPost("proofs")]
+    [RequestSizeLimit(MaxProofBytes + 65536)]
+    public async Task<IActionResult> UploadProof(
+        IFormFile file,
+        [FromForm] string? kind = "PAYMENT_PROOF",
+        CancellationToken ct = default)
+    {
+        if (ActorId is not int) return Forbid();
+        if (file is null || file.Length == 0)
+            return BadRequest(new { error = "EMPTY_FILE", message = "Select a PNG, JPG, or WEBP image file." });
+        if (file.Length > MaxProofBytes)
+            return BadRequest(new { error = "PROOF_TOO_LARGE", message = "Image must be 5 MB or smaller." });
+
+        var contentType = file.ContentType?.Trim() ?? string.Empty;
+        if (!AllowedProofMimeToExt.TryGetValue(contentType, out var ext))
+            return BadRequest(new { error = "INVALID_PROOF_TYPE", message = "Only PNG, JPG, and WEBP images are allowed." });
+
+        var isGuarantee = string.Equals(kind, "GUARANTEE_DOC", StringComparison.OrdinalIgnoreCase);
+        var prefix = isGuarantee ? "pos-guar" : "pos-proof";
+        var dir = ResolveProofDirectory();
+        Directory.CreateDirectory(dir);
+        var storageKey = $"{prefix}-{Guid.NewGuid():N}{ext}";
+        var fullPath = Path.Combine(dir, storageKey);
+        await using (var fs = System.IO.File.Create(fullPath))
+            await file.CopyToAsync(fs, ct);
+
+        var fileName = Path.GetFileName(file.FileName);
+        if (fileName.Length > 200) fileName = fileName[..200];
+        return StatusCode(201, new PosProofUploadResponseDto(fileName, contentType, storageKey));
+    }
+
+    [Authorize(Policy = "sales.view")]
+    [HttpGet("invoices/{id:int:min(1)}/proof")]
+    public async Task<IActionResult> GetInvoiceProof(int id, CancellationToken ct)
+    {
+        var proof = await service.GetInvoiceProofAsync(id, ct);
+        if (proof is null || string.IsNullOrWhiteSpace(proof.ProofStorageKey))
+            return NotFound(new { message = "Uploaded payment proof not found." });
+
+        var fullPath = Path.Combine(ResolveProofDirectory(), Path.GetFileName(proof.ProofStorageKey));
+        if (!System.IO.File.Exists(fullPath))
+            return NotFound(new { message = "Proof image file is unavailable on this device." });
+
+        var contentType = string.IsNullOrWhiteSpace(proof.ProofContentType) ? "application/octet-stream" : proof.ProofContentType;
+        return PhysicalFile(fullPath, contentType, enableRangeProcessing: false);
+    }
 
     [Authorize(Policy = "sales.view")]
     [HttpGet("invoices")]
@@ -66,7 +125,65 @@ public sealed class PosCounterController(CounterReceiptService service) : Contro
     [HttpPost("invoices")]
     [RequestSizeLimit(32768)]
     public async Task<IActionResult> CreateInvoice(CreatePosInvoiceRequest request, CancellationToken ct) =>
-        ActorId is not int actor ? Forbid() : MapResult(await service.CreateInvoiceAsync(actor, ActorName, IsOwner, request, ct), created: true);
+        ActorId is not int actor
+            ? Forbid()
+            : MapResult(await service.CreateInvoiceAsync(actor, ActorName, IsOwner, await CanEditSalesAsync(ct), request, ct), created: true);
+
+    [Authorize(Policy = "sales.create")]
+    [HttpPost("invoices/installment")]
+    [RequestSizeLimit(32768)]
+    public async Task<IActionResult> CreateInstallmentInvoice(CreatePosInstallmentCheckoutRequest request, CancellationToken ct)
+    {
+        if (ActorId is not int actor) return Forbid();
+        var result = await service.CreateInstallmentCheckoutAsync(actor, ActorName, IsOwner, request, ct);
+        if (result.Error != PosWriteError.None || result.Data is null)
+            return MapResult(result);
+        return result.Data.WasDuplicate ? Ok(result.Data) : StatusCode(201, result.Data);
+    }
+
+    [Authorize(Policy = "sales.view")]
+    [HttpGet("drafts")]
+    public async Task<ActionResult<IReadOnlyList<PosDraftBillDto>>> ListDrafts(CancellationToken ct) =>
+        Ok(await service.ListDraftsAsync(IsOwner, await CanEditSalesAsync(ct), ct));
+
+    [Authorize(Policy = "sales.create")]
+    [HttpPost("drafts")]
+    [RequestSizeLimit(65536)]
+    public async Task<IActionResult> SaveDraft(SavePosDraftBillRequest request, CancellationToken ct) =>
+        ActorId is not int actor
+            ? Forbid()
+            : MapResult(await service.SaveDraftAsync(actor, ActorName, IsOwner, await CanEditSalesAsync(ct), request, ct), created: true);
+
+    [Authorize(Policy = "sales.create")]
+    [HttpPut("drafts/{id:int:min(1)}")]
+    [RequestSizeLimit(65536)]
+    public async Task<IActionResult> UpdateDraft(int id, SavePosDraftBillRequest request, CancellationToken ct) =>
+        ActorId is not int actor
+            ? Forbid()
+            : MapResult(await service.UpdateDraftAsync(id, actor, ActorName, IsOwner, await CanEditSalesAsync(ct), request, ct));
+
+    [Authorize(Policy = "sales.edit")]
+    [HttpPost("drafts/{id:int:min(1)}/approve-discount")]
+    [RequestSizeLimit(8192)]
+    public async Task<IActionResult> ApproveDraftDiscount(int id, ApprovePosDraftDiscountRequest request, CancellationToken ct) =>
+        ActorId is not int actor
+            ? Forbid()
+            : MapResult(await service.ApproveDraftDiscountAsync(id, actor, ActorName, IsOwner, await CanEditSalesAsync(ct), request, ct));
+
+    [Authorize(Policy = "sales.edit")]
+    [HttpPost("drafts/{id:int:min(1)}/return")]
+    [RequestSizeLimit(8192)]
+    public async Task<IActionResult> ReturnDraft(int id, ReturnPosDraftRequest request, CancellationToken ct) =>
+        ActorId is not int actor
+            ? Forbid()
+            : MapResult(await service.ReturnDraftAsync(id, actor, ActorName, IsOwner, await CanEditSalesAsync(ct), request?.Notes, ct));
+
+    [Authorize(Policy = "sales.create")]
+    [HttpDelete("drafts/{id:int:min(1)}")]
+    public async Task<IActionResult> CancelDraft(int id, CancellationToken ct) =>
+        ActorId is not int actor
+            ? Forbid()
+            : MapResult(await service.CancelDraftAsync(id, actor, ActorName, IsOwner, await CanEditSalesAsync(ct), ct));
 
     [Authorize(Policy = AuthorizationPolicies.OwnerOnly)]
     [HttpPost("invoices/{id:int:min(1)}/void")]
@@ -91,9 +208,34 @@ public sealed class PosCounterController(CounterReceiptService service) : Contro
     public async Task<IActionResult> CloseTillDay(CloseTillDayRequest request, CancellationToken ct, DateOnly? date = null) =>
         ActorId is not int actor ? Forbid() : MapResult(await service.CloseTillDayAsync(actor, ActorName, date, request, ct));
 
+    [Authorize(Policy = AuthorizationPolicies.OwnerOnly)]
+    [HttpPost("till/reopen")]
+    [RequestSizeLimit(4096)]
+    public async Task<IActionResult> ReopenTillDay(CancellationToken ct, DateOnly? date = null) =>
+        ActorId is not int actor ? Forbid() : MapResult(await service.ReopenTillDayAsync(actor, IsOwner, date, ct));
+
     private int? ActorId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id > 0 ? id : null;
     private string ActorName => User.FindFirstValue(ClaimTypes.Name) ?? string.Empty;
     private bool IsOwner => User.IsInRole(Roles.Owner);
+
+    private async Task<bool> CanEditSalesAsync(CancellationToken ct)
+    {
+        if (IsOwner) return true;
+        if (permissionService is null || ActorId is not int actorId) return false;
+        var eff = await permissionService.EffectiveAsync(actorId, Roles.Assistant, ct);
+        return eff.GrantedKeys.Contains("sales.edit", StringComparer.Ordinal);
+    }
+
+    private string ResolveProofDirectory()
+    {
+        var configured = configuration?["WoodFlow:PaymentProofStoragePath"];
+        if (!string.IsNullOrWhiteSpace(configured)) return configured;
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return Path.Combine(
+            string.IsNullOrWhiteSpace(localAppData) ? Path.GetTempPath() : localAppData,
+            "WoodFlow",
+            "payment-receipts");
+    }
 
     private IActionResult MapResult<T>(PosWriteResult<T> result, bool created = false) => result.Error switch
     {

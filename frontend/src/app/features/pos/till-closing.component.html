@@ -1,12 +1,18 @@
 <section class="pos-page" aria-labelledby="till-closing-heading">
-  <!-- Figma Top Utility Bar -->
   <header class="top-utility-bar">
     <div class="global-search-box">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <circle cx="7" cy="7" r="5.25" stroke="#68839E" stroke-width="1.6" />
         <path d="M11 11L14.2 14.2" stroke="#68839E" stroke-width="1.6" stroke-linecap="round" />
       </svg>
-      <input type="search" placeholder="Search products, SKU, invoices..." aria-label="Search POS" />
+      <input
+        type="search"
+        [ngModel]="topSearch()"
+        (ngModelChange)="topSearch.set($event)"
+        (keydown.enter)="onTopSearchEnter()"
+        placeholder="Search invoice # or customer (press Enter)..."
+        aria-label="Search POS invoices"
+      />
       <span class="kbd-shortcut" aria-hidden="true">Ctrl+K</span>
     </div>
 
@@ -17,17 +23,23 @@
           <path d="M2 6.5H14M5 1.8V3.8M11 1.8V3.8" stroke="#1685C5" stroke-width="1.4" stroke-linecap="round" />
         </svg>
         <div>
-          <p class="date-label">Fri, 13 Nov 2026</p>
-          <p class="showroom-sub">14:22 PM · Till #01 {{ isClosed() ? 'closed' : 'open' }}</p>
+          <p class="date-label">{{ summary()?.displayDate || (now | date:'EEE, dd MMM yyyy') }}</p>
+          <p class="showroom-sub">{{ now | date:'hh:mm a' }} · {{ summary()?.tillNumber || 'Till #01' }} {{ isClosed() ? 'closed' : 'open' }}</p>
         </div>
       </div>
 
-      <a class="notification-bell" routerLink="/pos/invoices" title="Invoice History">
+      <a
+        class="notification-bell"
+        [routerLink]="isOwner() ? '/users/notifications' : '/pos/invoices'"
+        [title]="isOwner() ? 'Owner Notifications' : 'Invoice History'"
+      >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M8 2.2C5.9 2.2 4.2 3.9 4.2 6V9.2L2.9 10.8V11.6H13.1V10.8L11.8 9.2V6C11.8 3.9 10.1 2.2 8 2.2Z" stroke="#073763" stroke-width="1.4" />
           <path d="M6.5 12.6C6.7 13.4 7.3 13.9 8 13.9C8.7 13.9 9.3 13.4 9.5 12.6" stroke="#073763" stroke-width="1.4" stroke-linecap="round" />
         </svg>
-        <span class="bell-badge">3</span>
+        @if (bellCount() > 0) {
+          <span class="bell-badge">{{ bellCount() }}</span>
+        }
       </a>
 
       <span class="vertical-divider" aria-hidden="true"></span>
@@ -37,7 +49,7 @@
           <p class="profile-name">{{ cashierName() }}</p>
           <p class="profile-role">{{ cashierRole() }}</p>
         </div>
-        <img class="profile-avatar-img" src="/assets/pos/cashier-avatar.png" alt="Cashier profile" />
+        <div class="profile-avatar" aria-hidden="true">{{ cashierInitials() }}</div>
       </div>
     </div>
   </header>
@@ -55,7 +67,6 @@
     }
   </nav>
 
-  <!-- Page Header Row (Matches Screen 03) -->
   <div class="page-header-row">
     <div>
       <h1 id="till-closing-heading">Till Closing</h1>
@@ -78,7 +89,6 @@
     </div>
   }
 
-  <!-- 4 Top KPI Summary Cards (Matches Screen 03) -->
   <div class="till-kpi-grid">
     <div class="till-kpi-card">
       <div class="kpi-icon-box" style="background: #eaf3fc; color: #073763;">💵</div>
@@ -94,7 +104,7 @@
       <div>
         <p class="kpi-lbl">Cash Sales</p>
         <p class="kpi-val" style="color: #1685c5;">{{ formatCurrency(cashSales()) }}</p>
-        <p class="kpi-sub">{{ summary()?.cashInvoiceCount ?? 18 }} cash invoices today</p>
+        <p class="kpi-sub">{{ summary()?.cashInvoiceCount ?? 0 }} cash invoices today</p>
       </div>
     </div>
 
@@ -103,7 +113,7 @@
       <div>
         <p class="kpi-lbl">Card Sales</p>
         <p class="kpi-val" style="color: #0ea5e9;">{{ formatCurrency(cardSales()) }}</p>
-        <p class="kpi-sub">{{ summary()?.cardSlipCount ?? 11 }} POS terminal slips</p>
+        <p class="kpi-sub">{{ summary()?.cardSlipCount ?? 0 }} POS terminal slips</p>
       </div>
     </div>
 
@@ -112,13 +122,12 @@
       <div>
         <p class="kpi-lbl">Bank Slip</p>
         <p class="kpi-val" style="color: #16a34a;">{{ formatCurrency(bankSlipSales()) }}</p>
-        <p class="kpi-sub">{{ summary()?.bankSlipCount ?? 3 }} slips verified</p>
+        <p class="kpi-sub">{{ summary()?.bankSlipCount ?? 0 }} slips verified</p>
       </div>
     </div>
   </div>
 
   <div class="till-main-grid">
-    <!-- Left Card: Count Cash Denomination Matrix -->
     <div class="count-cash-card">
       <div class="dlg-header">
         <div>
@@ -142,37 +151,44 @@
           <tr>
             <td>Rs. 5,000 Notes</td>
             <td>
-              <input type="number" min="0" class="denom-input" [disabled]="isClosed()" [ngModel]="notes5000()" (ngModelChange)="notes5000.set(+$event); onDenomChange()" aria-label="Rs. 5000 notes count" />
+              <input type="number" min="0" step="1" class="denom-input" [disabled]="isClosed()" [ngModel]="notes5000()" (ngModelChange)="setNoteCount(notes5000, $event)" aria-label="Rs. 5000 notes count" />
             </td>
             <td>{{ formatCurrency(notes5000() * 5000) }}</td>
           </tr>
           <tr>
             <td>Rs. 1,000 Notes</td>
             <td>
-              <input type="number" min="0" class="denom-input" [disabled]="isClosed()" [ngModel]="notes1000()" (ngModelChange)="notes1000.set(+$event); onDenomChange()" aria-label="Rs. 1000 notes count" />
+              <input type="number" min="0" step="1" class="denom-input" [disabled]="isClosed()" [ngModel]="notes1000()" (ngModelChange)="setNoteCount(notes1000, $event)" aria-label="Rs. 1000 notes count" />
             </td>
             <td>{{ formatCurrency(notes1000() * 1000) }}</td>
           </tr>
           <tr>
             <td>Rs. 500 Notes</td>
             <td>
-              <input type="number" min="0" class="denom-input" [disabled]="isClosed()" [ngModel]="notes500()" (ngModelChange)="notes500.set(+$event); onDenomChange()" aria-label="Rs. 500 notes count" />
+              <input type="number" min="0" step="1" class="denom-input" [disabled]="isClosed()" [ngModel]="notes500()" (ngModelChange)="setNoteCount(notes500, $event)" aria-label="Rs. 500 notes count" />
             </td>
             <td>{{ formatCurrency(notes500() * 500) }}</td>
           </tr>
           <tr>
             <td>Rs. 100 Notes</td>
             <td>
-              <input type="number" min="0" class="denom-input" [disabled]="isClosed()" [ngModel]="notes100()" (ngModelChange)="notes100.set(+$event); onDenomChange()" aria-label="Rs. 100 notes count" />
+              <input type="number" min="0" step="1" class="denom-input" [disabled]="isClosed()" [ngModel]="notes100()" (ngModelChange)="setNoteCount(notes100, $event)" aria-label="Rs. 100 notes count" />
             </td>
             <td>{{ formatCurrency(notes100() * 100) }}</td>
           </tr>
           <tr>
-            <td>Coins &amp; Rs. 50</td>
+            <td>Rs. 50 Notes</td>
             <td>
-              <input type="number" min="0" class="denom-input" [disabled]="isClosed()" [ngModel]="coins50()" (ngModelChange)="coins50.set(+$event); onDenomChange()" aria-label="Coins and Rs. 50 count" />
+              <input type="number" min="0" step="1" class="denom-input" [disabled]="isClosed()" [ngModel]="coins50()" (ngModelChange)="setNoteCount(coins50, $event)" aria-label="Rs. 50 notes count" />
             </td>
             <td>{{ formatCurrency(coins50() * 50) }}</td>
+          </tr>
+          <tr>
+            <td>Small Notes &amp; Coins (LKR)</td>
+            <td>
+              <input type="number" min="0" step="0.01" class="denom-input" [disabled]="isClosed()" [ngModel]="coinsAmount()" (ngModelChange)="setCoinsAmount($event)" aria-label="Small notes and coins amount in LKR" />
+            </td>
+            <td>{{ formatCurrency(coinsAmount()) }}</td>
           </tr>
         </tbody>
       </table>
@@ -222,7 +238,6 @@
       </div>
     </div>
 
-    <!-- Right Column: Close Day Confirmation Card + Locked State Navy Card -->
     <div class="till-right-stack">
       <div class="confirm-side-card">
         <div class="confirm-banner-top">
@@ -231,7 +246,7 @@
         </div>
 
         <p style="margin: 0; font-size: 13px; font-weight: 700; color: #102d50;">
-          Lock Till #01 for Friday, 13 Nov 2026?
+          Lock {{ summary()?.tillNumber || 'Till #01' }} for {{ summary()?.displayDate || (now | date:'EEEE, dd MMM yyyy') }}?
         </p>
         <p style="margin: 0; font-size: 11.5px; color: #526b85; line-height: 1.45;">
           Once closed, no cash sales or refunds can be processed until the next opening float is verified by an Owner.
@@ -261,13 +276,12 @@
         </div>
       </div>
 
-      <!-- Figma 78:2245 & 196:620: Locked State · Till #01 Closed -->
       <div class="locked-navy-card" [class.dimmed]="!isClosed()">
         <div class="locked-head">
-          <span class="lock-badge-icon">🔒</span>
+          <span class="lock-badge-icon">{{ isClosed() ? '🔒' : '🔓' }}</span>
           <div>
-            <h3 class="locked-title">Locked State · Till #01 Closed</h3>
-            <p class="locked-zsub">Z-Report #{{ summary()?.zReportNumber || 'ZR-2026-1113-01' }} generated</p>
+            <h3 class="locked-title">{{ isClosed() ? 'Locked State' : 'Shift Register' }} · {{ summary()?.tillNumber || 'Till #01' }} {{ isClosed() ? 'Closed' : 'Open' }}</h3>
+            <p class="locked-zsub">Z-Report #{{ summary()?.zReportNumber || 'Pending Close' }}</p>
           </div>
         </div>
 
@@ -283,26 +297,37 @@
         </div>
         <div class="locked-meta-row">
           <span>Status:</span>
-          <span class="locked-pill">● {{ isClosed() ? 'Locked & Read-only' : 'Preview · Ready to Lock' }}</span>
+          <span class="locked-pill">● {{ isClosed() ? 'Locked & Read-only' : 'Open · Ready to Reconcile' }}</span>
         </div>
 
         <p style="margin: 2px 0; font-size: 11px; color: #9fd8ee;">
-          All POS actions disabled until tomorrow 08:30 AM.
+          All POS actions disabled until tomorrow 08:30 AM once closed.
         </p>
 
         <button type="button" class="btn-zreport" (click)="showZReportDialog.set(true)">
           🖨 Print Shift Z-Report (PDF)
         </button>
+
+        @if (isClosed() && isOwner()) {
+          <button
+            type="button"
+            class="btn-dlg btn-dlg-cancel"
+            style="width: 100%; margin-top: 4px;"
+            [disabled]="submitting()"
+            (click)="reopenDay()"
+          >
+            🔓 Reopen Register (Owner Only)
+          </button>
+        }
       </div>
     </div>
   </div>
 </section>
 
-<!-- Figma 196:578: Till Closing / Close Day Confirm (Dialog) -->
 @if (showCloseConfirmDialog()) {
   <div class="pos-overlay" role="dialog" aria-modal="true" aria-label="Close the day">
     <div class="pos-dialog pos-dialog-sm">
-      <span class="pill-tag pill-blue" style="align-self: flex-start;">Register #01 · 13 Nov 2026</span>
+      <span class="pill-tag pill-blue" style="align-self: flex-start;">Register #01 · {{ summary()?.displayDate || (now | date:'dd MMM yyyy') }}</span>
       <h2 class="dlg-title">Close the day?</h2>
       <p class="dlg-sub" style="font-size: 13px;">
         Locking Till #01 prevents further POS bills or refunds until the next opening float is verified.
@@ -310,7 +335,7 @@
 
       <div class="dlg-card" style="background: #eaf3fc; border: 0;">
         <div class="dlg-row"><span>Opening Float</span><strong>{{ formatCurrency(openingFloat()) }}</strong></div>
-        <div class="dlg-row"><span>Cash Sales ({{ summary()?.cashInvoiceCount ?? 18 }})</span><strong>{{ formatCurrency(cashSales()) }}</strong></div>
+        <div class="dlg-row"><span>Cash Sales ({{ summary()?.cashInvoiceCount ?? 0 }})</span><strong>{{ formatCurrency(cashSales()) }}</strong></div>
         <div class="dlg-row"><span>Card + Bank Slip</span><strong>{{ formatCurrency(cardSales() + bankSlipSales()) }}</strong></div>
         <hr class="dlg-divider" />
         <div class="dlg-row dlg-row-total">
@@ -329,14 +354,13 @@
   </div>
 }
 
-<!-- Figma 196:619: Till Closing / Closing Report Preview (Dialog) -->
 @if (showZReportDialog()) {
   <div class="pos-overlay" role="dialog" aria-modal="true" aria-label="Daily Closing Report Z-Report">
     <div class="pos-dialog">
       <div class="dlg-header">
         <div>
           <h2 class="dlg-title">Daily Closing Report (Z-Report)</h2>
-          <p class="dlg-sub">#{{ summary()?.zReportNumber || 'ZR-2026-1113-01' }} · Fri, 13 Nov 2026</p>
+          <p class="dlg-sub">#{{ summary()?.zReportNumber || 'ZR-DRAFT' }} · {{ summary()?.displayDate || (now | date:'EEE, dd MMM yyyy') }}</p>
         </div>
         <span class="pill-tag" [ngClass]="variance() === 0 ? 'pill-green' : 'pill-amber'">
           {{ variance() === 0 ? 'Balanced' : 'Variance' }}
@@ -345,9 +369,9 @@
 
       <hr class="dlg-divider" />
       <div class="dlg-row"><span>Opening Float ({{ summary()?.openedAt || '08:30 AM' }})</span><strong>{{ formatCurrency(openingFloat()) }}</strong></div>
-      <div class="dlg-row"><span>Cash Sales ({{ summary()?.cashInvoiceCount ?? 18 }} invoices)</span><strong>{{ formatCurrency(cashSales()) }}</strong></div>
-      <div class="dlg-row"><span>Card Sales ({{ summary()?.cardSlipCount ?? 11 }} slips)</span><strong>{{ formatCurrency(cardSales()) }}</strong></div>
-      <div class="dlg-row"><span>Bank Slip Transfers ({{ summary()?.bankSlipCount ?? 3 }} slips)</span><strong>{{ formatCurrency(bankSlipSales()) }}</strong></div>
+      <div class="dlg-row"><span>Cash Sales ({{ summary()?.cashInvoiceCount ?? 0 }} invoices)</span><strong>{{ formatCurrency(cashSales()) }}</strong></div>
+      <div class="dlg-row"><span>Card Sales ({{ summary()?.cardSlipCount ?? 0 }} slips)</span><strong>{{ formatCurrency(cardSales()) }}</strong></div>
+      <div class="dlg-row"><span>Bank Slip Transfers ({{ summary()?.bankSlipCount ?? 0 }} slips)</span><strong>{{ formatCurrency(bankSlipSales()) }}</strong></div>
       <hr class="dlg-divider" />
       <div class="dlg-row dlg-row-total"><span>Gross Day Revenue</span><strong>{{ formatCurrency(grossRevenue()) }}</strong></div>
       <div class="dlg-row"><span>Expected Cash in Register</span><strong>{{ formatCurrency(expectedCash()) }}</strong></div>

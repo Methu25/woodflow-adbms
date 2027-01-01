@@ -7,6 +7,7 @@
         <path d="M11 11L14.2 14.2" stroke="#68839E" stroke-width="1.6" stroke-linecap="round" />
       </svg>
       <input
+        #posSearchInput
         type="search"
         [ngModel]="searchQuery()"
         (ngModelChange)="onSearchChange($event)"
@@ -23,18 +24,26 @@
           <path d="M2 6.5H14M5 1.8V3.8M11 1.8V3.8" stroke="#1685C5" stroke-width="1.4" stroke-linecap="round" />
         </svg>
         <div>
-          <p class="date-label">Fri, 13 Nov 2026</p>
-          <p class="showroom-sub">14:22 PM · {{ tillNumber() }} {{ tillStatus() === 'CLOSED' ? 'closed' : 'open' }}</p>
+          <p class="date-label">{{ now | date:'EEE, dd MMM yyyy' }}</p>
+          <p class="showroom-sub">{{ now | date:'hh:mm a' }} · {{ tillNumber() }} {{ tillStatus() === 'CLOSED' ? 'closed' : 'open' }}</p>
         </div>
       </div>
 
-      <a class="notification-bell" routerLink="/pos/till-closing" title="Till Closing & Cash Register Status">
+      <button
+        type="button"
+        class="notification-bell"
+        (click)="showAlertsDialog.set(true)"
+        title="Showroom Low-Stock &amp; POS Alerts"
+        aria-label="Open showroom low-stock and POS alerts"
+      >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M8 2.2C5.9 2.2 4.2 3.9 4.2 6V9.2L2.9 10.8V11.6H13.1V10.8L11.8 9.2V6C11.8 3.9 10.1 2.2 8 2.2Z" stroke="#073763" stroke-width="1.4" />
           <path d="M6.5 12.6C6.7 13.4 7.3 13.9 8 13.9C8.7 13.9 9.3 13.4 9.5 12.6" stroke="#073763" stroke-width="1.4" stroke-linecap="round" />
         </svg>
-        <span class="bell-badge">{{ lowStockCount() }}</span>
-      </a>
+        @if (lowStockCount() > 0) {
+          <span class="bell-badge">{{ lowStockCount() }}</span>
+        }
+      </button>
 
       <span class="vertical-divider" aria-hidden="true"></span>
 
@@ -43,7 +52,7 @@
           <p class="profile-name">{{ cashierName() }}</p>
           <p class="profile-role">{{ cashierRole() }}</p>
         </div>
-        <img class="profile-avatar-img" src="/assets/pos/cashier-avatar.png" alt="Cashier profile" />
+        <div class="profile-avatar" aria-hidden="true">{{ cashierInitials() }}</div>
       </div>
     </div>
   </header>
@@ -78,16 +87,61 @@
     </a>
   </div>
 
+  <!-- Order Type Choice: Non-Custom Retail POS vs Custom Orders -->
+  <div class="order-type-bar" role="region" aria-label="Order type selection">
+    <div class="order-type-copy">
+      <span class="order-type-kicker">Start an Order</span>
+      <p class="order-type-hint">Use Retail POS for showroom stock items, or open Custom Orders for bespoke furniture &amp; deposits.</p>
+    </div>
+    <div class="order-type-actions">
+      <button
+        type="button"
+        class="btn-order-type btn-retail-order"
+        [class.active]="rightTab() === 'BILL' && !customOrderDepositMode()"
+        (click)="startNonCustomRetailOrder(posSearchInput)"
+      >
+        Non-Custom Order (Retail POS)
+      </button>
+      @if (permissions.has('quotations.view')) {
+        <a routerLink="/quotations" class="btn-order-type btn-custom-order">
+          Custom Order →
+        </a>
+      }
+    </div>
+  </div>
+
+  @if (retailModeNotice()) {
+    <div style="margin-bottom: 14px; padding: 10px 14px; border-radius: 10px; background: #eaf3fc; border: 1px solid #1685c5; color: #073763; font-size: 12.5px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+      <span>🛒 {{ retailModeNotice() }}</span>
+      <button type="button" style="border: 0; background: transparent; color: #075b91; font-weight: 700; cursor: pointer;" (click)="retailModeNotice.set('')">✕</button>
+    </div>
+  }
+
   <!-- Success Toast / Checkout Complete State (Figma 196:667) -->
   @if (lastCompletedInvoice(); as completed) {
     <div class="dlg-card" style="background: #eaf3fc; margin-bottom: 16px;">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: #dcfce7; border: 1px solid #16a34a; border-radius: 10px; padding: 10px 14px; color: #15803d; font-size: 13px; font-weight: 600;">
-        <span>✓ Invoice #{{ completed.invoiceNumber }} saved &amp; stock updated! ({{ formatCurrency(completed.totalAmount) }} · {{ completed.paymentModeLabel }})</span>
-        <div style="display: flex; gap: 8px;">
-          <button type="button" class="btn-dlg btn-dlg-primary" style="height: 32px; flex: none;" (click)="showReceiptDialog.set(true)">
-            Open Receipt Preview
-          </button>
-          <button type="button" class="btn-dlg btn-dlg-cancel" style="height: 32px; flex: none;" (click)="lastCompletedInvoice.set(null)">
+        @if (lastInstallmentResult(); as instRes) {
+          <span>✓ Installment Agreement {{ instRes.agreement.agreementNumber }} &amp; Invoice #{{ completed.invoiceNumber }} created! Initial Paid: {{ formatCurrency(completed.totalAmount) }}</span>
+        } @else {
+          <span>✓ Invoice #{{ completed.invoiceNumber }} saved &amp; stock updated! ({{ formatCurrency(completed.totalAmount) }} · {{ completed.paymentModeLabel }})</span>
+        }
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          @if (lastInstallmentResult() && permissions.has('installments.view')) {
+            <a routerLink="/installments" class="btn-dlg btn-dlg-primary" style="height: 32px; flex: none;">
+              Open Installment Payments →
+            </a>
+          } @else if (!lastInstallmentResult() && permissions.has('full_payments.view')) {
+            <a routerLink="/full-payments" class="btn-dlg btn-dlg-cancel" style="height: 32px; flex: none;">
+              View in Full Payments →
+            </a>
+          }
+          @if (!lastInstallmentResult()) {
+            <button type="button" class="btn-dlg btn-dlg-primary" style="height: 32px; flex: none;" (click)="showReceiptDialog.set(true)">
+              Open Receipt Preview
+            </button>
+          }
+          <button type="button" class="btn-dlg btn-dlg-cancel" style="height: 32px; flex: none;" (click)="lastCompletedInvoice.set(null); lastInstallmentResult.set(null)">
             Dismiss
           </button>
         </div>
@@ -99,7 +153,9 @@
   @if (checkoutFailedMessage()) {
     <div class="state-banner state-banner-error" role="alert" style="margin-bottom: 16px;">
       <span class="pill-tag pill-red">Transaction Rolled Back</span>
-      <p class="dlg-title" style="color: #991b1b;">Checkout Failed — Insufficient Stock</p>
+      <p class="dlg-title" style="color: #991b1b;">
+        {{ checkoutFailedMessage().toLowerCase().includes('stock') ? 'Checkout Failed — Insufficient Stock' : 'Checkout Failed' }}
+      </p>
       <p class="dlg-sub" style="color: #0f172a; font-size: 13px;">{{ checkoutFailedMessage() }}</p>
       <div style="width: 100%; background: #e0f2fe; border: 1px solid #1685c5; border-radius: 10px; padding: 10px 14px;">
         <strong style="font-size: 13px; color: #073763;">Your current bill is kept safely</strong>
@@ -114,11 +170,11 @@
     </div>
   }
 
-  <div class="pos-workspace">
+  <div class="pos-workspace" id="pos-catalog-grid">
     <!-- Left Column: Category Pills & 2-Column Showroom Product Grid -->
     <div>
       <div class="category-row" role="tablist" aria-label="Showroom categories">
-        @for (cat of categories; track cat) {
+        @for (cat of categories(); track cat) {
           <button
             type="button"
             class="cat-pill"
@@ -191,7 +247,15 @@
           [class.active]="rightTab() === 'BILL'"
           (click)="rightTab.set('BILL')"
         >
-          Current Bill ({{ totalCartUnits() }})
+          Bill ({{ totalCartUnits() }})
+        </button>
+        <button
+          type="button"
+          class="bill-tab"
+          [class.active]="rightTab() === 'DRAFTS'"
+          (click)="rightTab.set('DRAFTS'); loadDrafts()"
+        >
+          Drafts ({{ drafts().length }})@if (pendingDraftsCount() > 0) { <span style="color: #d97706;">●</span> }
         </button>
         <button
           type="button"
@@ -199,11 +263,46 @@
           [class.active]="rightTab() === 'ORDERS'"
           (click)="rightTab.set('ORDERS')"
         >
-          Active Orders ({{ activeOrders().length }})
+          Orders ({{ activeOrders().length }})
         </button>
       </div>
 
-      @if (rightTab() === 'ORDERS') {
+      @if (rightTab() === 'DRAFTS') {
+        <div class="draft-actions-row">
+          <button type="button" class="btn-draft-secondary" (click)="loadDrafts()">Refresh Drafts &amp; Approvals</button>
+        </div>
+        <div class="cart-list" style="max-height: 500px;">
+          @for (d of drafts(); track d.draftId) {
+            <div class="draft-card" [class.pending]="d.draftStatus === 'PENDING_APPROVAL'" [class.approved]="d.draftStatus === 'APPROVED'">
+              <div class="dlg-row">
+                <strong style="color: #073763; font-size: 12px;">{{ d.draftNumber }}</strong>
+                <span class="pill-tag" [class.pill-amber]="d.draftStatus === 'PENDING_APPROVAL'" [class.pill-green]="d.draftStatus === 'APPROVED'" [class.pill-blue]="d.draftStatus === 'DRAFT'">
+                  {{ d.draftStatus.replace('_', ' ') }}
+                </span>
+              </div>
+              <p style="margin: 0; font-size: 12px; font-weight: 700; color: #102d50;">{{ d.customerName }} · {{ d.items.length }} item(s)</p>
+              <p style="margin: 0; font-size: 11px; color: #526b85;">
+                {{ d.planType }} · Net {{ formatCurrency(d.netAmount) }}
+                @if (d.discountAmount > 0) { (Disc -{{ formatCurrency(d.discountAmount) }}) }
+              </p>
+              @if (canViewCost() && d.estimatedProfitAmount != null) {
+                <p style="margin: 0; font-size: 10.5px; font-weight: 700;" [style.color]="d.estimatedProfitAmount < 0 ? '#b91c1c' : '#166534'">
+                  Cost {{ formatCurrency(d.totalCostAmount || 0) }} · Est. Profit {{ formatCurrency(d.estimatedProfitAmount) }} ({{ d.profitMarginPercent }}%)
+                </p>
+              }
+              <p style="margin: 0; font-size: 10.5px; color: #64748b;">By {{ d.createdByName }}@if (d.approvedByName) { · Approved by {{ d.approvedByName }} }</p>
+              <div class="draft-actions-row">
+                <button type="button" class="btn-draft-secondary" (click)="openDraft(d)">Open / Edit</button>
+                @if (isOwner() || canApproveDiscounts() || d.draftStatus === 'DRAFT') {
+                  <button type="button" class="btn-draft-secondary" style="border-color: #ef4444; color: #b91c1c; flex: 0 0 auto;" (click)="discardDraft(d.draftId)">Discard</button>
+                }
+              </div>
+            </div>
+          } @empty {
+            <p class="order-empty-note">No saved draft bills or pending approvals.</p>
+          }
+        </div>
+      } @else if (rightTab() === 'ORDERS') {
         <div class="cart-list" style="max-height: 520px;">
           @for (order of activeOrders(); track order.orderNumber) {
             <div class="dlg-card" style="padding: 12px;">
@@ -217,16 +316,52 @@
                 <strong>Deposit: {{ formatWhole(order.depositPaid) }} / {{ formatWhole(order.agreedPrice) }}</strong>
               </div>
             </div>
+          } @empty {
+            <p class="order-empty-note">No active custom orders found.</p>
           }
         </div>
+        @if (permissions.has('quotations.view')) {
+          <a routerLink="/quotations" class="btn-order-type btn-custom-order" style="width: 100%; justify-content: center;">
+            Manage Custom Orders →
+          </a>
+        }
       } @else {
+        @if (activeDraft(); as d) {
+          <div class="draft-banner" [class.pending]="d.draftStatus === 'PENDING_APPROVAL'" [class.approved]="d.draftStatus === 'APPROVED'">
+            <div class="dlg-row">
+              <strong>{{ d.draftNumber }} · {{ d.draftStatus.replace('_', ' ') }}</strong>
+              <div class="draft-actions-row">
+                <button type="button" class="disc-chip" (click)="loadDrafts()">Check Status</button>
+                <button type="button" class="disc-chip" (click)="closeActiveDraft()">Close</button>
+              </div>
+            </div>
+            @if (d.draftStatus === 'PENDING_APPROVAL' && !canApproveDiscounts()) {
+              <span>Locked awaiting Senior Manager / Owner approval. Click <b>Check Status</b> once approved.</span>
+            } @else if (d.draftStatus === 'APPROVED' && d.approvalType === 'DISCOUNT') {
+              <span>Discount approved by <b>{{ d.approvedByName }}</b>. Items &amp; discount locked for 1-click checkout.</span>
+            } @else if (d.draftStatus === 'PENDING_APPROVAL' && d.approvalType === 'DISCOUNT' && canApproveDiscounts()) {
+              <span>Review cost &amp; profit below, adjust discount if needed, and approve or return to cashier.</span>
+              <input class="inst-input" type="text" placeholder="Approval note (optional)" [ngModel]="approvalNotesInput()" (ngModelChange)="approvalNotesInput.set($event)" />
+              <div class="draft-actions-row">
+                <button type="button" class="btn-draft-approve" [disabled]="submitting() || (!isOwner() && isBelowCost())" (click)="approveActiveDraftDiscount()">
+                  ✓ Approve Discount
+                </button>
+                <button type="button" class="btn-draft-secondary" [disabled]="submitting()" (click)="returnActiveDraft()">Return to Draft</button>
+              </div>
+            }
+          </div>
+        }
+        @if (draftMessage()) {
+          <div class="draft-banner approved">{{ draftMessage() }}</div>
+        }
+
         <!-- Customer Selector Row -->
         <div class="customer-box">
-          <div class="cust-left" (click)="cycleCustomer()" title="Click to switch registered showroom customer">
-            <span class="cust-avatar">{{ selectedCustomer()?.initial || 'N' }}</span>
+          <div class="cust-left" (click)="openCustomerPicker()" title="Click to search or select customer">
+            <span class="cust-avatar">{{ selectedCustomer()?.initial || 'W' }}</span>
             <div>
-              <p class="cust-name">{{ selectedCustomer()?.fullName || 'Nimal Silva' }}</p>
-              <p class="cust-sub">{{ selectedCustomer()?.subtitle || '+94 77 123 4567 · Walk-in' }}</p>
+              <p class="cust-name">{{ selectedCustomer()?.fullName || 'Walk-in Customer' }} ▾</p>
+              <p class="cust-sub">{{ selectedCustomer()?.subtitle || 'Walk-in · Click to choose customer' }}</p>
             </div>
           </div>
           <button type="button" class="btn-add-cust" (click)="openAddCustomerDrawer()">
@@ -280,39 +415,265 @@
           </div>
         }
 
-        <!-- Custom Order 33.3% Deposit Toggle -->
-        <div class="deposit-toggle-box">
-          <span>Custom Order Mode (33.3% deposit)</span>
-          <button
-            type="button"
-            class="switch-btn"
-            [class.on]="customOrderDepositMode()"
-            (click)="customOrderDepositMode.set(!customOrderDepositMode())"
-            aria-label="Toggle Custom Order 33.3% deposit mode"
-          >
-            <span class="switch-knob"></span>
-          </button>
+        <!-- Payment Type Choice: Full Payment vs Installment Payment -->
+        <div>
+          <p class="sec-lbl" style="margin-bottom: 5px;">Payment Type</p>
+          <div class="plan-type-tabs">
+            <button
+              type="button"
+              class="plan-tab"
+              [class.active]="checkoutPlanType() === 'FULL'"
+              (click)="selectCheckoutPlan('FULL')"
+            >
+              Full Payment
+            </button>
+            <button
+              type="button"
+              class="plan-tab"
+              [class.active]="checkoutPlanType() === 'INSTALLMENTS'"
+              (click)="selectCheckoutPlan('INSTALLMENTS')"
+            >
+              Installment Payment
+            </button>
+          </div>
         </div>
 
-        <!-- Discount (Owner Only) -->
-        <div>
-          <p class="sec-lbl" style="margin-bottom: 5px;">
-            <span>Discount (LKR / % · Owner Only)</span>
-          </p>
-          <div class="discount-box">
-            @if (isOwner()) {
-              <select [ngModel]="discountPreset()" (ngModelChange)="discountPreset.set(+$event)" aria-label="Owner seasonal discount">
-                <option [ngValue]="10">DISC-10 · 10% Seasonal</option>
-                <option [ngValue]="5">DISC-05 · 5% Loyalty</option>
-                <option [ngValue]="15">DISC-15 · 15% Showroom Suite</option>
-                <option [ngValue]="0">No Discount (0%)</option>
-              </select>
-              <span class="disc-amt">-{{ formatCurrency(discountAmount()) }}</span>
-            } @else {
-              <span style="color: #64748b; font-weight: 600;">Owner PIN required for discounts</span>
-              <span style="color: #64748b;">Rs. 0.00</span>
+        @if (checkoutPlanType() === 'FULL') {
+          <div class="advance-mode-box">
+            <p class="sec-lbl" style="margin-bottom: 4px;">
+              <span>Payment Amount</span>
+              @if (isRetailAdvance()) {
+                <span class="pill-tag pill-amber">Advance · Hold in Showroom</span>
+              }
+            </p>
+            <div class="adv-tabs">
+              <button
+                type="button"
+                class="adv-tab"
+                [class.active]="fullPaymentMode() === 'FULL'"
+                (click)="selectFullPaymentMode('FULL')"
+              >
+                Full (100%)
+              </button>
+              <button
+                type="button"
+                class="adv-tab"
+                [class.active]="fullPaymentMode() === 'ADVANCE_THIRD'"
+                (click)="selectFullPaymentMode('ADVANCE_THIRD')"
+              >
+                ⅓ Advance
+              </button>
+              <button
+                type="button"
+                class="adv-tab"
+                [class.active]="fullPaymentMode() === 'CUSTOM_ADVANCE'"
+                (click)="selectFullPaymentMode('CUSTOM_ADVANCE')"
+              >
+                Custom (≥ ⅓)
+              </button>
+            </div>
+
+            @if (fullPaymentMode() === 'CUSTOM_ADVANCE') {
+              <label class="inst-lbl">
+                <span>Advance Amount (min {{ formatCurrency(minRetailAdvance()) }})</span>
+                <input
+                  class="inst-input"
+                  type="number"
+                  [min]="minRetailAdvance()"
+                  [max]="netAfterDiscount()"
+                  step="500"
+                  [ngModel]="customAdvanceAmount()"
+                  (ngModelChange)="onCustomAdvanceInput($event)"
+                  aria-label="Custom retail advance amount in LKR"
+                />
+              </label>
+            }
+
+            @if (fullPaymentMode() !== 'FULL') {
+              <div class="inst-preview">
+                <div><span>Net Bill Total</span><strong>{{ formatCurrency(netAfterDiscount()) }}</strong></div>
+                <div><span>Paying Now (Advance)</span><strong style="color: #15803d;">{{ formatCurrency(retailPayingNow()) }}</strong></div>
+                <div><span>Remaining (Full Payments)</span><strong style="color: #b45309;">{{ formatCurrency(retailRemainingAfter()) }}</strong></div>
+                <div><span>Collection Status</span><strong>Hold in Showroom until Paid</strong></div>
+              </div>
+              @if (retailAdvanceError()) {
+                <div class="inst-alert" role="alert">{{ retailAdvanceError() }}</div>
+              }
             }
           </div>
+        } @else {
+          <div class="inst-setup-box">
+            @if (!isOwner()) {
+              <div class="inst-alert">
+                Owner Approval Required: Sign in as an Owner account to approve and submit a trusted customer installment plan. You may preview calculations below.
+              </div>
+            }
+            @if (policyLoading()) {
+              <p class="inst-note">Loading installment policy...</p>
+            } @else if (policyError()) {
+              <div class="inst-alert">{{ policyError() }}</div>
+            } @else {
+              @if (instValidationError()) {
+                <div class="inst-alert" role="alert">{{ instValidationError() }}</div>
+              }
+              <label class="inst-check">
+                <input type="checkbox" [ngModel]="instTrustedConfirmed()" (ngModelChange)="instTrustedConfirmed.set($event)" />
+                <span>Approved trusted customer (Owner verified)</span>
+              </label>
+              <div class="inst-grid-2">
+                <input class="inst-input" type="text" placeholder="Guarantor Name *" [ngModel]="instGuarantorName()" (ngModelChange)="instGuarantorName.set($event)" />
+                <input class="inst-input" type="tel" placeholder="Guarantor Phone *" [ngModel]="instGuarantorPhone()" (ngModelChange)="instGuarantorPhone.set($event)" />
+                <input class="inst-input" type="text" placeholder="Guarantor NIC *" [ngModel]="instGuarantorNic()" (ngModelChange)="instGuarantorNic.set($event)" />
+                <input class="inst-input" type="text" placeholder="Guarantor Address *" [ngModel]="instGuarantorAddress()" (ngModelChange)="instGuarantorAddress.set($event)" />
+              </div>
+              <input class="inst-input" type="text" placeholder="Guarantee Notes (Optional)" [ngModel]="instGuaranteeNotes()" (ngModelChange)="instGuaranteeNotes.set($event)" />
+
+              <div class="inst-grid-2">
+                <label class="inst-lbl">
+                  <span>Plan</span>
+                  <select class="inst-input" [ngModel]="instCount()" (ngModelChange)="onInstallmentCountChange(+$event === 6 ? 6 : 3)">
+                    <option [ngValue]="3">3 Installments</option>
+                    <option [ngValue]="6">6 Installments</option>
+                  </select>
+                </label>
+                <label class="inst-lbl">
+                  <span>Collection Option</span>
+                  <select class="inst-input" [ngModel]="instCollectionOption()" (ngModelChange)="onInstallmentCollectionChange($event)">
+                    <option value="KEEP_IN_SHOP">Keep in Shop</option>
+                    <option value="EARLY_COLLECTION">Early Collection</option>
+                  </select>
+                </label>
+                <label class="inst-lbl">
+                  <span>Charge Type</span>
+                  <select class="inst-input" [ngModel]="instChargeType()" (ngModelChange)="onInstallmentChargeTypeChange($event)">
+                    <option value="PERCENT">Percent (%)</option>
+                    <option value="FIXED">Fixed (LKR)</option>
+                  </select>
+                </label>
+                <label class="inst-lbl">
+                  <span>Charge Value ({{ instChargeType() === 'FIXED' ? 'LKR' : '%' }})</span>
+                  <input class="inst-input" type="number" min="0" step="0.01" [ngModel]="instChargeValue()" (ngModelChange)="instChargeValue.set(+$event)" />
+                </label>
+                <label class="inst-lbl">
+                  <span>Initial Payment (min {{ instMinInitialPercent() }}%)</span>
+                  <input class="inst-input" type="number" min="0" step="0.01" [ngModel]="instInitialPayment()" (ngModelChange)="onInstallmentInitialChange($event)" />
+                </label>
+                @if (instCollectionOption() === 'KEEP_IN_SHOP') {
+                  <label class="inst-lbl">
+                    <span>Option A Discount (%)</span>
+                    <input class="inst-input" type="number" min="0" max="50" step="0.5" [ngModel]="instCompletionDiscount()" (ngModelChange)="instCompletionDiscount.set(+$event)" />
+                  </label>
+                }
+              </div>
+
+              <div class="proof-upload-box">
+                <span>Guarantee Document Image (Optional · PNG/JPG/WEBP)</span>
+                <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onGuaranteeDocSelected($event)" />
+              </div>
+
+              <label class="inst-check">
+                <input type="checkbox" [ngModel]="instPaymentConfirmed()" (ngModelChange)="instPaymentConfirmed.set($event)" />
+                <span>I confirm Wimalasiri Furniture has received the initial payment of {{ formatCurrency(instInitialPayment()) }}.</span>
+              </label>
+
+              <div class="inst-dates">
+                @for (d of instDueDates(); track $index) {
+                  <label class="inst-lbl">
+                    <span>Due #{{ $index + 1 }}</span>
+                    <input class="inst-input" type="date" [ngModel]="d" (ngModelChange)="updateInstallmentDueDate($index, $event)" />
+                  </label>
+                }
+              </div>
+
+              <div class="inst-preview">
+                <div><span>Original Bill Total</span><strong>{{ formatCurrency(netAfterDiscount()) }}</strong></div>
+                <div><span>Additional Charge</span><strong>{{ formatCurrency(instAdditionalCharge()) }}</strong></div>
+                <div><span>Final Installment Total</span><strong>{{ formatCurrency(instFinalTotal()) }}</strong></div>
+                <div><span>Minimum Initial ({{ instMinInitialPercent() }}%)</span><strong>{{ formatCurrency(instMinInitialAmount()) }}</strong></div>
+                <div><span>Remaining Balance</span><strong>{{ formatCurrency(instRemainingBalance()) }}</strong></div>
+                <div>
+                  <span>Completion Discount</span>
+                  <strong>{{ instCollectionOption() === 'KEEP_IN_SHOP' ? instEffectiveDiscountPercent() + '% eligible' : 'Not eligible' }}</strong>
+                </div>
+                @for (step of instSchedulePreview(); track step.installmentNumber) {
+                  <div class="inst-step-line">
+                    <span>#{{ step.installmentNumber }} · {{ step.dueDate || 'TBD' }}</span>
+                    <strong>{{ formatCurrency(step.amount) }}</strong>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        }
+
+        <!-- 3-Tier Profit-Protected Discount Section -->
+        <div style="display: flex; flex-direction: column; gap: 6px;">
+          <p class="sec-lbl">
+            <span>
+              Discount
+              @if (canApproveDiscounts()) {
+                (Owner / Manager · Cost Visible)
+              } @else {
+                (Safe Limit: 0–{{ safeDiscountCap() }}%)
+              }
+            </span>
+            <span class="disc-amt">-{{ formatCurrency(discountAmount()) }}</span>
+          </p>
+
+          @if (isApprovedDiscountDraft()) {
+            <div class="discount-box" style="background: #f0fdf4; border-color: #86efac;">
+              <span>Approved Discount ({{ activeDraft()?.discountType === 'FIXED' ? formatCurrency(activeDraft()?.discountValue || 0) : (activeDraft()?.discountValue || 0) + '%' }})</span>
+              <span class="disc-amt">-{{ formatCurrency(discountAmount()) }}</span>
+            </div>
+          } @else {
+            <div class="disc-mode-row">
+              @if (canApproveDiscounts()) {
+                @for (pct of [0, 5, 10, 15]; track pct) {
+                  <button type="button" class="disc-chip" [class.active]="!customDiscountMode() && discountPreset() === pct" (click)="onDiscountPresetChange(pct)">{{ pct }}%</button>
+                }
+                <button type="button" class="disc-chip" [class.active]="customDiscountMode() && discountType() === 'PERCENT'" (click)="enableCustomDiscount('PERCENT')">Custom %</button>
+                <button type="button" class="disc-chip" [class.active]="customDiscountMode() && discountType() === 'FIXED'" (click)="enableCustomDiscount('FIXED')">Custom LKR</button>
+              } @else {
+                @for (pct of safePresetOptions(); track pct) {
+                  <button type="button" class="disc-chip" [class.active]="!customDiscountMode() && discountPreset() === pct" (click)="onDiscountPresetChange(pct)">{{ pct }}%</button>
+                }
+                <button type="button" class="disc-chip" [class.active]="requestingDiscountApproval()" (click)="requestingDiscountApproval.set(!requestingDiscountApproval()); enableCustomDiscount('PERCENT')">
+                  Request Higher %
+                </button>
+              }
+            </div>
+
+            @if (customDiscountMode()) {
+              <div class="disc-mode-row">
+                <input
+                  type="number"
+                  class="inst-input"
+                  style="flex: 1;"
+                  min="0"
+                  [max]="discountType() === 'PERCENT' ? 50 : subtotal()"
+                  step="0.5"
+                  [ngModel]="customDiscountValue()"
+                  (ngModelChange)="onCustomDiscountInput($event)"
+                  [placeholder]="discountType() === 'PERCENT' ? 'Enter discount % (max 50%)' : 'Enter discount LKR'"
+                  aria-label="Custom counter discount value"
+                />
+              </div>
+            }
+
+            @if (canViewCost() && totalCartCost() !== null) {
+              <div class="margin-bar" [class.loss]="isBelowCost()">
+                <div><small>Actual Cost</small><strong>{{ formatCurrency(totalCartCost() || 0) }}</strong></div>
+                <div><small>Net Sale</small><strong>{{ formatCurrency(netAfterDiscount()) }}</strong></div>
+                <div>
+                  <small>{{ isBelowCost() ? 'Loss Warning' : 'Est. Profit' }}</small>
+                  <strong>{{ formatCurrency(estimatedProfit() || 0) }} ({{ profitMarginPercent() ?? 0 }}%)</strong>
+                </div>
+              </div>
+            }
+            @if (!isOwner() && isBelowCost()) {
+              <div class="inst-alert" role="alert">Below-cost sale blocked for your role. Only the Owner can approve a clearance loss.</div>
+            }
+          }
         </div>
 
         <!-- Payment Method -->
@@ -364,6 +725,12 @@
               Edit
             </button>
           </div>
+          <div class="proof-upload-box">
+            <span>
+              {{ paymentMode() === 'BANK_TRANSFER' ? 'Upload Bank Payment Slip * (Required · PNG/JPG/WEBP)' : 'Upload Card Terminal Slip (Optional · PNG/JPG/WEBP)' }}
+            </span>
+            <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onPaymentProofSelected($event)" />
+          </div>
         }
 
         <!-- Totals & Checkout CTA -->
@@ -377,26 +744,122 @@
             <strong style="color: #16a34a;">-{{ formatCurrency(discountAmount()) }}</strong>
           </div>
           <div class="tot-payable">
-            <span>{{ customOrderDepositMode() ? '1/3 Deposit Payable' : 'Total Payable' }}</span>
+            <span>{{ checkoutPlanType() === 'INSTALLMENTS' ? 'Initial Payment Due' : isRetailAdvance() ? 'Advance Payable Now' : 'Total Payable' }}</span>
             <strong>{{ formatCurrency(totalPayable()) }}</strong>
           </div>
         </div>
 
         @if (permissions.has('sales.create')) {
+          <div class="draft-actions-row">
+            <button type="button" class="btn-draft-secondary" [disabled]="cart().length === 0 || submitting()" (click)="saveOrSubmitDraft(false, 'NONE')">
+              Hold / Save Draft
+            </button>
+            @if (needsDiscountApproval()) {
+              <button type="button" class="btn-draft-approve" style="background: #d97706;" [disabled]="cart().length === 0 || submitting()" (click)="saveOrSubmitDraft(true, 'DISCOUNT')">
+                Send for Discount Approval
+              </button>
+            } @else if (checkoutPlanType() === 'INSTALLMENTS' && !isOwner()) {
+              <button type="button" class="btn-draft-approve" style="background: #d97706;" [disabled]="cart().length === 0 || submitting()" (click)="saveOrSubmitDraft(true, 'INSTALLMENT')">
+                Send for Owner Approval
+              </button>
+            }
+          </div>
+
           <button
             type="button"
             class="btn-checkout"
-            [disabled]="cart().length === 0 || submitting() || tillStatus() === 'CLOSED'"
+            [disabled]="cart().length === 0 || submitting() || tillStatus() === 'CLOSED' || needsDiscountApproval() || (checkoutPlanType() === 'INSTALLMENTS' && (!isOwner() || !instPaymentConfirmed())) || (checkoutPlanType() === 'FULL' && !!retailAdvanceError()) || (paymentMode() === 'BANK_TRANSFER' && !paymentProofFile() && !uploadedProof()) || (activeDraft()?.draftStatus === 'PENDING_APPROVAL' && !canApproveDiscounts())"
             (click)="checkoutAndPrint()"
           >
-            <span>🖨</span>
-            <span>{{ submitting() ? 'Processing Checkout…' : 'Checkout & Print Receipt' }}</span>
+            <span>{{ checkoutPlanType() === 'INSTALLMENTS' ? '📝' : '🖨' }}</span>
+            <span>
+              {{
+                submitting()
+                  ? 'Processing Checkout…'
+                  : checkoutPlanType() === 'INSTALLMENTS'
+                    ? 'Approve & Create Installment Plan'
+                    : 'Checkout & Print Receipt'
+              }}
+            </span>
           </button>
         }
       }
     </aside>
   </div>
 </section>
+
+<!-- Searchable Customer Picker Dialog -->
+@if (showCustomerPickerDialog()) {
+  <div class="pos-overlay" role="dialog" aria-modal="true" aria-label="Select Showroom Customer">
+    <div class="pos-dialog">
+      <div class="dlg-header">
+        <div>
+          <h2 class="dlg-title">Select Customer</h2>
+          <p class="dlg-sub">Search registered showroom customers by name or phone</p>
+        </div>
+        <button type="button" class="btn-add-cust" (click)="openAddCustomerDrawer()">+ New Customer</button>
+      </div>
+
+      <div class="dlg-field">
+        <input
+          type="search"
+          [ngModel]="customerSearchTerm()"
+          (ngModelChange)="onCustomerSearch($event)"
+          placeholder="Search name or phone (e.g. Kavinda, 077)..."
+          aria-label="Search registered customers"
+        />
+      </div>
+
+      <div class="cart-list" style="max-height: 280px;">
+        <button
+          type="button"
+          class="customer-box"
+          style="width: 100%; text-align: left; cursor: pointer;"
+          (click)="chooseCustomer(null)"
+        >
+          <div class="cust-left">
+            <span class="cust-avatar" style="background: #64748b;">W</span>
+            <div>
+              <p class="cust-name">Walk-in Customer (Anonymous)</p>
+              <p class="cust-sub">No customer account · Counter cash/card sale</p>
+            </div>
+          </div>
+          @if (!selectedCustomer()) {
+            <span class="pill-tag pill-green">Selected</span>
+          }
+        </button>
+
+        @for (cust of pickerCustomers(); track cust.customerId) {
+          <button
+            type="button"
+            class="customer-box"
+            style="width: 100%; text-align: left; cursor: pointer;"
+            (click)="chooseCustomer(cust)"
+          >
+            <div class="cust-left">
+              <span class="cust-avatar">{{ cust.initial }}</span>
+              <div>
+                <p class="cust-name">{{ cust.fullName }}</p>
+                <p class="cust-sub">{{ cust.phoneNumber }} · {{ cust.deliveryAddress || 'Walk-in' }}</p>
+              </div>
+            </div>
+            @if (selectedCustomer()?.customerId === cust.customerId) {
+              <span class="pill-tag pill-green">Selected</span>
+            }
+          </button>
+        } @empty {
+          <p class="dlg-sub" style="text-align: center; padding: 14px 0;">
+            {{ searchingCustomers() ? 'Searching PostgreSQL customers…' : 'No matching customers found.' }}
+          </p>
+        }
+      </div>
+
+      <div class="dlg-actions">
+        <button type="button" class="btn-dlg btn-dlg-cancel" (click)="showCustomerPickerDialog.set(false)">Close</button>
+      </div>
+    </div>
+  </div>
+}
 
 <!-- Figma 196:345: Counter POS / Add Customer (Drawer) -->
 @if (showAddCustomerDrawer()) {
@@ -553,10 +1016,29 @@
           <strong style="color: #15803d;">-{{ formatCurrency(receipt.discountAmount) }}</strong>
         </div>
       }
-      <div class="dlg-row dlg-row-total">
-        <span>Total Payable</span>
-        <strong>{{ formatCurrency(receipt.totalAmount) }}</strong>
-      </div>
+      @if (receipt.isCustomOrderDeposit || (receipt.remainingBalance ?? 0) > 0) {
+        <div class="dlg-row">
+          <span>Net Bill Value</span>
+          <strong>{{ formatCurrency(receipt.netBillAmount ?? (receipt.subtotalAmount - receipt.discountAmount)) }}</strong>
+        </div>
+        <div class="dlg-row dlg-row-total">
+          <span>Retail Advance Paid</span>
+          <strong>{{ formatCurrency(receipt.totalAmount) }}</strong>
+        </div>
+        <div class="dlg-row">
+          <span>Remaining Balance</span>
+          <strong style="color: #b45309;">{{ formatCurrency(receipt.remainingBalance ?? (receipt.subtotalAmount - receipt.discountAmount - receipt.totalAmount)) }}</strong>
+        </div>
+        <div class="dlg-row">
+          <span>Collection Status</span>
+          <strong>Hold in Showroom until Paid</strong>
+        </div>
+      } @else {
+        <div class="dlg-row dlg-row-total">
+          <span>Total Payable</span>
+          <strong>{{ formatCurrency(receipt.totalAmount) }}</strong>
+        </div>
+      }
       <div class="dlg-row">
         <span>Cash Received</span>
         <strong>{{ formatCurrency(receipt.cashReceived) }}</strong>
@@ -573,9 +1055,96 @@
         <a [href]="receipt.whatsappShareUrl" target="_blank" rel="noopener" class="btn-dlg btn-dlg-whatsapp">Send on WhatsApp</a>
         <button type="button" class="btn-dlg btn-dlg-primary" (click)="printReceipt()">Print</button>
       </div>
+      @if ((receipt.isCustomOrderDeposit || (receipt.remainingBalance ?? 0) > 0) && permissions.has('full_payments.view')) {
+        <a routerLink="/full-payments" class="btn-dlg btn-dlg-primary" style="width: 100%; justify-content: center; text-decoration: none;" (click)="showReceiptDialog.set(false)">
+          Open in Universal Full Payments →
+        </a>
+      }
       <button type="button" class="btn-dlg btn-dlg-cancel" style="width: 100%;" (click)="showReceiptDialog.set(false)">
         Close Preview
       </button>
+    </div>
+  </div>
+}
+
+<!-- Non-Customized Installment Confirmation Dialog -->
+@if (lastInstallmentResult(); as instConf) {
+  <div class="pos-overlay" role="dialog" aria-modal="true" aria-label="Installment Agreement Created">
+    <div class="pos-dialog">
+      <div class="dlg-header">
+        <div>
+          <h2 class="dlg-title">Installment Agreement Registered</h2>
+          <p class="dlg-sub">{{ instConf.agreement.agreementNumber }} · Invoice {{ instConf.invoice.invoiceNumber }}</p>
+        </div>
+        <span class="pill-tag pill-green">Retail · Active</span>
+      </div>
+      <div class="dlg-card">
+        <div class="dlg-row"><span>Customer</span><strong>{{ instConf.invoice.customerName }}</strong></div>
+        <div class="dlg-row"><span>Initial Receipt</span><strong>{{ instConf.initialReceipt.receiptNumber }}</strong></div>
+        <div class="dlg-row"><span>Final Installment Total</span><strong>{{ formatCurrency(instConf.agreement.finalInstallmentTotal) }}</strong></div>
+        <div class="dlg-row"><span>Initial Paid ({{ instConf.invoice.paymentModeLabel }})</span><strong style="color: #15803d;">{{ formatCurrency(instConf.invoice.totalAmount) }}</strong></div>
+        <div class="dlg-row"><span>Remaining Balance</span><strong>{{ formatCurrency(instConf.agreement.remainingBalance) }}</strong></div>
+        <div class="dlg-row"><span>Change Due</span><strong>{{ formatCurrency(instConf.changeDue) }}</strong></div>
+        <div class="dlg-row"><span>Collection Option</span><strong>{{ instConf.agreement.collectionOption.replace('_', ' ') }}</strong></div>
+      </div>
+      <p class="dlg-sub" style="margin: 0;">No workshop job was created. Manage future scheduled payments in Universal Installment Payments.</p>
+      <div class="dlg-actions">
+        @if (instConf.initialReceipt.whatsappShareUrl) {
+          <a [href]="instConf.initialReceipt.whatsappShareUrl" target="_blank" rel="noopener" class="btn-dlg btn-dlg-whatsapp">WhatsApp Receipt</a>
+        }
+        @if (permissions.has('installments.view')) {
+          <a routerLink="/installments" class="btn-dlg btn-dlg-primary" (click)="lastInstallmentResult.set(null)">Open /installments</a>
+        }
+        <button type="button" class="btn-dlg btn-dlg-cancel" (click)="lastInstallmentResult.set(null)">Close</button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- POS Showroom Stock & System Alerts Dialog -->
+@if (showAlertsDialog()) {
+  <div class="pos-overlay" role="dialog" aria-modal="true" aria-label="Showroom POS Alerts">
+    <div class="pos-dialog">
+      <div class="dlg-header">
+        <div>
+          <h2 class="dlg-title">Showroom POS Alerts ({{ lowStockCount() }})</h2>
+          <p class="dlg-sub">Items at or below reorder threshold (`current_stock &le; min_reorder_level`) in PostgreSQL</p>
+        </div>
+        <span class="pill-tag pill-amber">{{ tillNumber() }} · {{ tillStatus() }}</span>
+      </div>
+
+      <div class="cart-list" style="max-height: 280px;">
+        @for (item of lowStockItems(); track item.productId) {
+          <div class="dlg-card" style="padding: 10px 12px;">
+            <div class="dlg-row">
+              <strong style="color: #073763;">{{ item.itemName }}</strong>
+              <span class="pill-tag" [ngClass]="item.currentStock === 0 ? 'pill-red' : 'pill-amber'">
+                {{ item.stockBadgeLabel }}
+              </span>
+            </div>
+            <div class="dlg-row" style="font-size: 11.5px;">
+              <span>{{ item.category }} · {{ item.skuCode }}</span>
+              <span>Reorder level: {{ item.minReorderLevel }} units</span>
+            </div>
+          </div>
+        } @empty {
+          <p class="dlg-sub" style="text-align: center; padding: 14px 0;">All showroom furniture items are above reorder thresholds.</p>
+        }
+      </div>
+
+      <div class="dlg-actions">
+        @if (permissions.has('inventory.view')) {
+          <a routerLink="/inventory/alerts" class="btn-dlg btn-dlg-primary" (click)="showAlertsDialog.set(false)">
+            Open Low-Stock Monitor
+          </a>
+        }
+        @if (isOwner()) {
+          <a routerLink="/users/notifications" class="btn-dlg btn-dlg-cancel" (click)="showAlertsDialog.set(false)">
+            Owner Notifications
+          </a>
+        }
+        <button type="button" class="btn-dlg btn-dlg-cancel" (click)="showAlertsDialog.set(false)">Close</button>
+      </div>
     </div>
   </div>
 }

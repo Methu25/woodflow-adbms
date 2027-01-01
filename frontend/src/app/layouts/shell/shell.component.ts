@@ -29,6 +29,12 @@ import { PermissionsService } from '../../core/auth/permissions.service';
               <a routerLink="/pos" routerLinkActive="active" ariaCurrentWhenActive="page"><img src="/assets/navigation/sales.svg" alt="" />{{ item.label }}</a>
             } @else if (item.icon === 'orders' && permissions.has('quotations.view')) {
               <a routerLink="/quotations" routerLinkActive="active" ariaCurrentWhenActive="page"><img src="/assets/navigation/orders.svg" alt="" />{{ item.label }}</a>
+            } @else if (item.icon === 'installments' && permissions.has('installments.view')) {
+              <a routerLink="/installments" routerLinkActive="active" ariaCurrentWhenActive="page"><img src="/assets/navigation/finance.svg" alt="" />{{ item.label }}</a>
+            } @else if (item.icon === 'full_payments' && permissions.has('full_payments.view')) {
+              <a routerLink="/full-payments" routerLinkActive="active" ariaCurrentWhenActive="page"><img src="/assets/navigation/sales.svg" alt="" />{{ item.label }}</a>
+            } @else if (item.icon === 'installments' || item.icon === 'full_payments') {
+              <!-- Hidden when user lacks view permission -->
             } @else if (item.icon === 'finance') {
               <a routerLink="/finance" routerLinkActive="active" ariaCurrentWhenActive="page"><img src="/assets/navigation/finance.svg" alt="" />{{ item.label }}</a>
             } @else if (item.icon === 'production') {
@@ -53,12 +59,12 @@ export class ShellComponent {
     { label: 'Inventory', icon: 'inventory', ownerOnly: false },
     { label: 'Sales & POS', icon: 'sales', ownerOnly: false },
     { label: 'Custom Orders', icon: 'orders', ownerOnly: false },
-    { label: 'Customers', icon: 'customers', ownerOnly: false },
+    { label: 'Installment Payments', icon: 'installments', ownerOnly: false },
+    { label: 'Full Payments', icon: 'full_payments', ownerOnly: false },
     { label: 'Production', icon: 'production', ownerOnly: false },
     { label: 'Finance', icon: 'finance', ownerOnly: false },
     { label: 'Employees', icon: 'employees', ownerOnly: false },
     { label: 'Users & Roles', icon: 'users', ownerOnly: true },
-    { label: 'Settings', icon: 'settings', ownerOnly: true },
   ];
   readonly auth = inject(AuthService);
   readonly permissions = inject(PermissionsService);

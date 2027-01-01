@@ -1,4 +1,5 @@
 using Npgsql;
+using NpgsqlTypes;
 using WoodFlow.Application.Interfaces;
 using WoodFlow.Domain;
 
@@ -47,10 +48,10 @@ public sealed class SupplierRepository(Database database) : ISupplierRepository
             """;
 
         await using var cmd = new NpgsqlCommand(sql, connection);
-        cmd.Parameters.AddWithValue("includeInactive", includeInactive);
-        cmd.Parameters.AddWithValue("category", (object?)category ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("search", (object?)search ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("searchPattern", string.IsNullOrWhiteSpace(search) ? DBNull.Value : $"%{search.Trim()}%");
+        cmd.Parameters.AddWithValue("includeInactive", NpgsqlDbType.Boolean, includeInactive);
+        cmd.Parameters.AddWithValue("category", NpgsqlDbType.Text, (object?)category ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("search", NpgsqlDbType.Text, (object?)search ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("searchPattern", NpgsqlDbType.Text, string.IsNullOrWhiteSpace(search) ? DBNull.Value : $"%{search.Trim()}%");
 
         var list = new List<Supplier>();
         await using var r = await cmd.ExecuteReaderAsync(ct);

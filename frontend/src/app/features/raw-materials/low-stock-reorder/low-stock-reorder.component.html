@@ -1,0 +1,265 @@
+<div class="rm-container">
+  <div class="top-utility-bar">
+    <div class="breadcrumb-trail">
+      <a routerLink="/inventory">Inventory</a>
+      <span class="breadcrumb-separator">/</span>
+      <a routerLink="/inventory/raw-materials">Raw Materials</a>
+      <span class="breadcrumb-separator">/</span>
+      <span>Low-Stock Reorder</span>
+    </div>
+    <div class="status-pill-live" [class.pill-warn]="criticalCount() > 0">
+      <span class="status-dot-pulse" [class.dot-warn]="criticalCount() > 0"></span>
+      <span>
+        @if (criticalCount() > 0) {
+          {{ criticalCount() }} Critical Threshold Alert{{ criticalCount() === 1 ? '' : 's' }} &middot; Trigger Active
+        } @else {
+          Live Reorder Monitor &middot; vw_raw_material_reorder_queue
+        }
+      </span>
+    </div>
+  </div>
+
+  <!-- Inventory Section Switcher (Option 1: Finished Furniture Inventory vs Option 2: Raw Materials & Supplies) -->
+  <div class="inv-section-switcher" role="navigation" aria-label="Inventory module switcher">
+    <span class="switcher-label">Inventory Workspace Mode</span>
+    <div class="switcher-pills">
+      <a routerLink="/inventory" class="switch-option">
+        <span class="switch-badge">Option 1</span>
+        Finished Furniture Inventory
+      </a>
+      <a routerLink="/inventory/raw-materials" class="switch-option active-option">
+        <span class="switch-badge">Option 2</span>
+        Raw Materials &amp; Supplies
+      </a>
+    </div>
+  </div>
+
+  <nav class="subnav-bar" aria-label="Raw Materials Sub-navigation">
+    <a routerLink="/inventory/raw-materials" class="subnav-link">01. Stock Dashboard</a>
+    <a routerLink="/inventory/raw-materials/new" class="subnav-link">02. New Material Master</a>
+    <a routerLink="/inventory/raw-materials/grn" class="subnav-link">03. Restock GRN</a>
+    <a routerLink="/inventory/suppliers" class="subnav-link">04. Suppliers</a>
+    <a routerLink="/inventory/raw-materials/consumption" class="subnav-link">05. Consumption Log</a>
+    <a routerLink="/inventory/raw-materials/reorder" class="subnav-link active-link">06. Low-Stock Reorder</a>
+    <a routerLink="/inventory/raw-materials/allocation" class="subnav-link">07. Job Allocation</a>
+  </nav>
+
+  <div class="header-row">
+    <div class="header-titles">
+      <h1>Low-Stock Reorder Queue &amp; Procurement Alerts</h1>
+      <p>Automated restock recommendations prioritized by buffer depletion ratio with preferred Sri Lankan mill contacts</p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn-secondary-rm" (click)="refreshQueue()" [disabled]="loading()">
+        {{ loading() ? 'Refreshing...' : 'Refresh Queue' }}
+      </button>
+      <button type="button" class="btn-primary-rm" (click)="printReorderSheet()" [disabled]="filteredQueue().length === 0">
+        Print Reorder Sheet
+      </button>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="rm-card" [class.warn-card]="totalAlerts() > 0 && criticalCount() === 0" [class.alert-card]="criticalCount() > 0">
+      <div class="kpi-label">Active Reorder Alerts</div>
+      <div class="kpi-value">{{ totalAlerts() }}</div>
+      <div class="rm-muted">{{ criticalCount() }} critical &middot; {{ lowCount() }} low buffer</div>
+    </div>
+    <div class="rm-card" [class.alert-card]="criticalCount() > 0">
+      <div class="kpi-label">Critical Stock SKUs</div>
+      <div class="kpi-value">{{ criticalCount() }}</div>
+      <div class="rm-muted">At or Below 50% Safety Threshold</div>
+    </div>
+    <div class="rm-card">
+      <div class="kpi-label">Est. Restock Spend</div>
+      <div class="kpi-value">Rs. {{ estimatedRestockSpendLkr() | number:'1.2-2' }}</div>
+      <div class="rm-muted">To Restore 1.5&times; Safety Buffer</div>
+    </div>
+    <div class="rm-card">
+      <div class="kpi-label">Avg Mill Lead Time</div>
+      <div class="kpi-value">{{ avgLeadTimeDays() }} Days</div>
+      <div class="rm-muted">Across Preferred Suppliers</div>
+    </div>
+  </div>
+
+  @if (errorMessage()) {
+    <div class="flex-between banner CRITICAL" role="alert">
+      <span><strong>Reorder Queue Error:</strong> {{ errorMessage() }}</span>
+    </div>
+  }
+
+  <div class="rm-card queue-card">
+    <div class="flex-between queue-header">
+      <div>
+        <h2 class="card-title">Prioritized Procurement Queue</h2>
+        <p class="rm-muted">
+          Showing {{ filteredQueue().length }} of {{ totalAlerts() }} SKUs &middot;
+          Filtered Est. Spend: <strong>Rs. {{ filteredSpendLkr() | number:'1.2-2' }}</strong>
+        </p>
+      </div>
+      <div class="queue-controls">
+        <div class="severity-pills" role="group" aria-label="Filter by severity">
+          @for (sev of severityFilters; track sev) {
+            <button
+              type="button"
+              class="sev-pill"
+              [class.active]="severityFilter() === sev"
+              (click)="selectSeverity(sev)">
+              {{ sev === 'ALL' ? 'All' : sev }}
+            </button>
+          }
+        </div>
+        <select
+          aria-label="Filter by category"
+          class="filter-select"
+          [value]="categoryFilter()"
+          (change)="onCategoryChange($event)">
+          @for (cat of categories(); track cat) {
+            <option [value]="cat">{{ cat === 'All' ? 'All Categories' : cat }}</option>
+          }
+        </select>
+        <input
+          type="text"
+          class="search-input"
+          placeholder="Search SKU, material or supplier..."
+          [value]="searchQuery()"
+          (input)="onSearchInput($event)" />
+      </div>
+    </div>
+
+    <table class="stock-table">
+      <thead>
+        <tr>
+          <th>Severity</th>
+          <th>Material SKU &amp; Category</th>
+          <th>On-Hand vs Safety Level</th>
+          <th>Suggested Order &amp; Est. Cost</th>
+          <th>Preferred Supplier &amp; Lead</th>
+          <th style="text-align:right">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        @if (loading() && queue().length === 0) {
+          <tr>
+            <td colspan="6" class="empty-state">Loading low-stock reorder queue...</td>
+          </tr>
+        } @else {
+          @for (item of filteredQueue(); track item.materialId) {
+            <tr [class.critical-row]="item.severity === 'CRITICAL'">
+              <td>
+                <span class="pill" [ngClass]="item.severity">
+                  &bull; {{ item.severity === 'CRITICAL' ? 'CRITICAL LOW' : 'LOW STOCK' }}
+                </span>
+              </td>
+              <td>
+                <div><span class="mono">{{ item.materialCode }}</span></div>
+                <strong>{{ item.name }}</strong>
+                <div class="rm-muted">{{ item.category }} &middot; Rs. {{ item.unitCost | number:'1.2-2' }} / {{ item.unitOfMeasure }}</div>
+              </td>
+              <td>
+                <div class="stock-ratio-line">
+                  <strong [class.accent]="item.severity === 'CRITICAL'">{{ item.quantityOnHand | number:'1.2-2' }}</strong>
+                  <span class="rm-muted">/ {{ item.reorderLevel | number:'1.2-2' }} {{ item.unitOfMeasure }}</span>
+                </div>
+                <div class="meter-track" aria-hidden="true">
+                  <div
+                    class="meter-fill"
+                    [class.meter-critical]="item.severity === 'CRITICAL'"
+                    [class.meter-low]="item.severity === 'LOW'"
+                    [style.width.%]="stockFillPct(item)">
+                  </div>
+                </div>
+                <div class="rm-muted">
+                  Deficit: <strong class="accent">{{ item.deficitQuantity | number:'1.2-2' }} {{ item.unitOfMeasure }}</strong>
+                  ({{ stockFillPct(item) }}% of buffer)
+                </div>
+              </td>
+              <td>
+                <div>
+                  <strong class="ok-text">+{{ item.suggestedOrderQty | number:'1.2-2' }}</strong>
+                  <span class="uom-badge">{{ item.unitOfMeasure }}</span>
+                </div>
+                <div class="rm-muted">Est. PO: <strong>Rs. {{ (item.suggestedOrderQty * item.unitCost) | number:'1.2-2' }}</strong></div>
+              </td>
+              <td>
+                @if (item.preferredSupplierName) {
+                  <strong>{{ item.preferredSupplierName }}</strong>
+                  <div class="rm-muted">{{ item.preferredSupplierPhone || 'Phone N/A' }}</div>
+                  @if (item.leadTimeDays !== undefined && item.leadTimeDays !== null) {
+                    <span class="lead-badge">{{ item.leadTimeDays }} day{{ item.leadTimeDays === 1 ? '' : 's' }} lead</span>
+                  }
+                } @else {
+                  <span class="rm-muted">No preferred supplier mapped</span>
+                  <div><a routerLink="/inventory/suppliers" class="inline-link">Assign Supplier &rarr;</a></div>
+                }
+              </td>
+              <td class="actions-cell">
+                @if (canCreate()) {
+                  <a
+                    [routerLink]="['/inventory/raw-materials/grn']"
+                    [queryParams]="{ materialId: item.materialId, qty: item.suggestedOrderQty }"
+                    class="btn-action-grn">
+                    + Restock GRN
+                  </a>
+                }
+                @if (canEdit()) {
+                  <a
+                    [routerLink]="['/inventory/raw-materials/edit', item.materialId]"
+                    class="btn-action-sm">
+                    Edit Threshold
+                  </a>
+                }
+                @if (!canCreate() && !canEdit()) {
+                  <span class="rm-muted">View Only</span>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="6" class="empty-state">
+                @if (totalAlerts() === 0) {
+                  <div class="ok-text" style="font-size:15px">&check; All active raw materials are above safety reorder levels.</div>
+                  <div class="rm-muted">No procurement actions required right now.</div>
+                } @else {
+                  No low-stock SKUs match the selected severity, category, or search filter.
+                }
+              </td>
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+
+  @if (supplierGroups().length > 0) {
+    <div class="rm-card dispatch-card">
+      <div class="flex-between" style="margin-bottom:14px">
+        <div>
+          <h2 class="card-title">Supplier Procurement Dispatch Summary</h2>
+          <p class="rm-muted">Consolidated restock spend grouped by preferred supplier for bulk mill ordering</p>
+        </div>
+        <a routerLink="/inventory/suppliers" class="btn-secondary-rm">Open Suppliers Directory &rarr;</a>
+      </div>
+
+      <div class="supplier-grid">
+        @for (grp of supplierGroups(); track grp.supplierName) {
+          <div class="supplier-summary-box">
+            <div class="flex-between">
+              <strong class="sup-name">{{ grp.supplierName }}</strong>
+              @if (grp.criticalCount > 0) {
+                <span class="pill CRITICAL">{{ grp.criticalCount }} Critical</span>
+              } @else {
+                <span class="pill LOW">Low Buffer</span>
+              }
+            </div>
+            <div class="rm-muted">{{ grp.phone }}</div>
+            <div class="flex-between sup-footer">
+              <span>{{ grp.itemCount }} SKU{{ grp.itemCount === 1 ? '' : 's' }} @if (grp.maxLeadTimeDays !== null) { &middot; Max {{ grp.maxLeadTimeDays }}d lead }</span>
+              <strong>Rs. {{ grp.estimatedTotalLkr | number:'1.2-2' }}</strong>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+  }
+</div>

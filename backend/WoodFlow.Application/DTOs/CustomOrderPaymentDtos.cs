@@ -30,7 +30,8 @@ public sealed record CustomOrderPaymentReceiptDto(
     string WhatsappStatus,
     string? WhatsappShareUrl,
     string? WhatsappNotice,
-    bool WasDuplicate);
+    bool WasDuplicate,
+    string? PaymentPlan = null);
 
 public sealed record RecordFullPaymentCommand(
     int QuotationId,

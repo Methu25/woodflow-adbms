@@ -6,15 +6,15 @@
       <span class="breadcrumb-separator">/</span>
       <a routerLink="/inventory/raw-materials">Raw Materials</a>
       <span class="breadcrumb-separator">/</span>
-      <span>Suppliers Directory</span>
+      <span>Suppliers</span>
     </div>
     <div class="status-pill-live">
       <span class="status-dot-pulse"></span>
-      <span>Approved Timber Mills & Hardware Importers</span>
+      <span>Kottawa Workshop Store</span>
     </div>
   </div>
 
-  <!-- Inventory Section Switcher (Option 1: Finished Furniture Inventory vs Option 2: Raw Materials & Supplies) -->
+  <!-- Inventory Section Switcher -->
   <div class="inv-section-switcher" role="navigation" aria-label="Inventory module switcher">
     <span class="switcher-label">Inventory Workspace Mode</span>
     <div class="switcher-pills">
@@ -29,49 +29,48 @@
     </div>
   </div>
 
-  <!-- Shared Sub-Navigation Bar across all 7 Raw Materials Screens -->
+  <!-- Shared Sub-Navigation Bar -->
   <nav class="subnav-bar" aria-label="Raw Materials Sub-navigation">
-    <a routerLink="/inventory/raw-materials" class="subnav-link">01. Stock Dashboard</a>
-    <a routerLink="/inventory/raw-materials/new" class="subnav-link">02. New Material Master</a>
-    <a routerLink="/inventory/raw-materials/grn" class="subnav-link">03. Restock GRN</a>
+    <a routerLink="/inventory/raw-materials" class="subnav-link">01. Stock List</a>
+    <a routerLink="/inventory/raw-materials/new" class="subnav-link">02. Add Material</a>
+    <a routerLink="/inventory/raw-materials/grn" class="subnav-link">03. Receive Stock (GRN)</a>
     <a routerLink="/inventory/suppliers" class="subnav-link active-link">04. Suppliers</a>
-    <a routerLink="/inventory/raw-materials/consumption" class="subnav-link">05. Consumption Log</a>
+    <a routerLink="/inventory/raw-materials/consumption" class="subnav-link">05. Issue to Job</a>
     <a routerLink="/inventory/raw-materials/reorder" class="subnav-link">06. Low-Stock Reorder</a>
-    <a routerLink="/inventory/raw-materials/allocation" class="subnav-link">07. Job Allocation</a>
   </nav>
 
   <!-- Header Row -->
   <div class="header-row">
     <div class="header-titles">
-      <h1>Approved Supplier & Mill Directory</h1>
-      <p>Accredited Sri Lankan timber mills, hardware importers, coating chemical manufacturers and board distributors</p>
+      <h1>Suppliers</h1>
+      <p>Manage timber mills, hardware stores, and supply vendors</p>
     </div>
     <div class="header-actions">
-      <button type="button" class="btn-primary-rm" (click)="openRegisterModal()">+ Register New Supplier</button>
+      <button type="button" class="btn-primary-rm" (click)="openRegisterModal()">+ Add Supplier</button>
     </div>
   </div>
 
   <!-- 4 KPI Cards -->
   <div class="kpi-grid">
     <div class="kpi-card">
-      <div class="kpi-label">Accredited Suppliers</div>
+      <div class="kpi-label">Total Suppliers</div>
       <div class="kpi-value">{{ totalSuppliers() }}</div>
-      <div class="kpi-sub">Across 5 Supply Domains</div>
+      <div class="kpi-sub">All saved vendors</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">Active Mill Accounts</div>
+      <div class="kpi-label">Active Suppliers</div>
       <div class="kpi-value">{{ activeSuppliersCount() }}</div>
-      <div class="kpi-sub">Ready for Immediate Restock</div>
+      <div class="kpi-sub">Ready to order from</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">Avg Delivery Turnaround</div>
+      <div class="kpi-label">Avg Delivery Time</div>
       <div class="kpi-value">{{ avgLeadTime() }} Days</div>
-      <div class="kpi-sub">Order to Yard Receipt</div>
+      <div class="kpi-sub">Order to delivery</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">Contracted Materials</div>
+      <div class="kpi-label">Linked Materials</div>
       <div class="kpi-value">{{ totalContractedMaterials() }}</div>
-      <div class="kpi-sub">Fixed Price Master Agreements</div>
+      <div class="kpi-sub">Materials with agreed pricing</div>
     </div>
   </div>
 
@@ -92,16 +91,20 @@
       <input
         type="text"
         class="search-input"
-        placeholder="Search mill name, code, contact..."
+        placeholder="Search name, code, or contact..."
         [value]="searchQuery()"
         (input)="onSearchInput($event)" />
     </div>
   </div>
 
+  @if (errorMessage()) {
+    <div style="margin-bottom: 14px; padding: 10px 14px; border-radius: 8px; background: #fee2e2; border: 1px solid #fecaca; color: #b91c1c; font-size: 13px; font-weight: 600;" role="alert">
+      {{ errorMessage() }}
+    </div>
+  }
+
   @if (loading()) {
-    <div class="empty-state">Loading accredited suppliers directory...</div>
-  } @else if (errorMessage()) {
-    <div class="empty-state" style="color: #dc2626;">{{ errorMessage() }}</div>
+    <div class="empty-state">Loading suppliers...</div>
   } @else {
     <!-- Suppliers Grid -->
     <div class="suppliers-grid">
@@ -117,8 +120,8 @@
 
           <div class="supplier-badge-row">
             <span class="badge badge-cat">{{ s.primaryCategory }}</span>
-            <span class="badge badge-lead">&#9201; {{ s.avgLeadTimeDays }} Days Lead</span>
-            <span class="badge badge-cat">{{ s.materialsSuppliedCount }} Materials</span>
+            <span class="badge badge-lead">&#9201; {{ s.avgLeadTimeDays }} Days</span>
+            <span class="badge badge-cat">{{ s.materialsSuppliedCount }} Items</span>
           </div>
 
           <div class="supplier-details">
@@ -140,9 +143,9 @@
             </div>
           </div>
 
-          <!-- Contracted Materials -->
+          <!-- Linked Materials -->
           <div class="materials-section">
-            <div class="materials-title">Contracted Supplies</div>
+            <div class="materials-title">Supplied Materials</div>
             <div class="materials-chips">
               @for (m of s.contractedMaterials; track m.materialId) {
                 <span class="material-chip">
@@ -150,7 +153,7 @@
                   <span class="price">Rs. {{ m.unitPrice | number:'1.2-2' }}</span>
                 </span>
               } @empty {
-                <span style="font-size: 11px; color: #6f88a2;">Direct Sourcing Agreement</span>
+                <span style="font-size: 11px; color: #6f88a2;">No linked materials yet</span>
               }
             </div>
           </div>
@@ -163,27 +166,27 @@
               [class.INACTIVE]="!s.isActive"
               (click)="toggleStatus(s)">
               <span class="status-dot-pulse" [style.background]="s.isActive ? '#16a34a' : '#dc2626'"></span>
-              <span>{{ s.isActive ? 'Active Supplier' : 'Inactive (Archived)' }}</span>
+              <span>{{ s.isActive ? 'Active' : 'Inactive' }}</span>
             </button>
             <a [routerLink]="['/inventory/raw-materials/grn']" [queryParams]="{ supplierId: s.supplierId }" class="btn-secondary-rm" style="height: 32px; font-size: 12px; padding: 0 12px;">
-              + Issue GRN
+              + Receive Stock
             </a>
           </div>
         </div>
       } @empty {
         <div class="empty-state" style="grid-column: 1/-1;">
-          No suppliers found matching the selected criteria.
+          No suppliers match this filter.
         </div>
       }
     </div>
   }
 
-  <!-- Modal: Register New Supplier -->
+  <!-- Modal: Add New Supplier -->
   @if (showRegisterModal()) {
     <div class="modal-overlay" (click)="closeRegisterModal()">
       <div class="modal-card" (click)="$event.stopPropagation()">
         <div class="modal-header">
-          <h2 class="modal-title">Register Accredited Supplier</h2>
+          <h2 class="modal-title">Add New Supplier</h2>
           <button type="button" class="btn-close" (click)="closeRegisterModal()">&times;</button>
         </div>
 
@@ -201,21 +204,20 @@
                 required />
             </div>
             <div class="form-group">
-              <label for="primaryCategory">Primary Category *</label>
+              <label for="primaryCategory">Category *</label>
               <select
                 id="primaryCategory"
                 class="form-control"
-                [value]="newPrimaryCategory()"
                 (change)="newPrimaryCategory.set($any($event.target).value)">
                 @for (c of categories.slice(1); track c) {
-                  <option [value]="c">{{ c }}</option>
+                  <option [value]="c" [selected]="newPrimaryCategory() === c">{{ c }}</option>
                 }
               </select>
             </div>
           </div>
 
           <div class="form-group">
-            <label for="companyName">Company / Mill Name *</label>
+            <label for="companyName">Company Name *</label>
             <input
               id="companyName"
               type="text"
@@ -262,19 +264,19 @@
                 (input)="newEmail.set($any($event.target).value)" />
             </div>
             <div class="form-group">
-              <label for="leadTimeDays">Average Lead Time (Days)</label>
+              <label for="leadTimeDays">Delivery Time (Days)</label>
               <input
                 id="leadTimeDays"
                 type="number"
                 min="1"
                 class="form-control"
                 [value]="newLeadTimeDays()"
-                (input)="newLeadTimeDays.set($any($event.target).value)" />
+                (input)="onLeadTimeChange($event)" />
             </div>
           </div>
 
           <div class="form-group">
-            <label for="address">Yard / Office Address</label>
+            <label for="address">Address</label>
             <input
               id="address"
               type="text"
@@ -293,7 +295,7 @@
           <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; border-top: 1px solid #e1edf8; padding-top: 14px;">
             <button type="button" class="btn-secondary-rm" (click)="closeRegisterModal()">Cancel</button>
             <button type="submit" class="btn-primary-rm" [disabled]="submittingModal()">
-              {{ submittingModal() ? 'Registering...' : 'Register Supplier' }}
+              {{ submittingModal() ? 'Saving...' : 'Add Supplier' }}
             </button>
           </div>
         </form>

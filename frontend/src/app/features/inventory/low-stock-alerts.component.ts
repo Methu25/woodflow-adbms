@@ -195,7 +195,7 @@ export class LowStockAlertsComponent {
     this.error.set('');
     this.loadAlerts(() => {
       this.notice.set(
-        `POS Counter availability synced via trg_pos_stock_deduct · ${this.outOfStockCount()} zero-stock SKU(s) currently locked on Member 1 POS Counter.`,
+        `Stock refreshed · ${this.outOfStockCount()} out-of-stock item(s) are blocked at the POS counter.`,
       );
     });
   }
@@ -238,10 +238,10 @@ export class LowStockAlertsComponent {
       'Retail Price (LKR)',
       'Floor Stock',
       'Min Reorder Level',
-      'Alert Status',
-      'Last POS Deduct Trigger',
-      'Suggested Restock Qty',
-      'Workshop Action',
+      'Status',
+      'Last Sale / Change',
+      'Order Qty',
+      'Action',
     ];
     const lines = [
       headers.join(','),

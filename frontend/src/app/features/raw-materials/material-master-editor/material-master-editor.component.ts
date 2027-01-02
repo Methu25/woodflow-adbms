@@ -16,7 +16,12 @@ export class MaterialMasterEditorComponent implements OnInit {
   private readonly service = inject(RawMaterialsService);
 
   readonly categories = ['Timber', 'Boards', 'Hardware', 'Finishing', 'Fabric', 'Adhesives'];
-  readonly units = ['cu.ft', 'BOARD_FEET', 'sheets', 'pcs', 'liters', 'GALLONS', 'meters', 'METERS', 'kg', 'BOXES'];
+  readonly units = ['cu.ft', 'BOARD_FEET', 'sheets', 'pcs', 'liters', 'GALLONS', 'meters', 'kg', 'BOXES'];
+
+  readonly availableUnits = computed(() => {
+    const current = this.unitOfMeasure();
+    return current && !this.units.includes(current) ? [current, ...this.units] : this.units;
+  });
 
   readonly isEditMode = signal<boolean>(false);
   readonly materialId = signal<number | null>(null);
@@ -66,6 +71,9 @@ export class MaterialMasterEditorComponent implements OnInit {
       next: (item) => {
         this.materialCode.set(item.materialCode);
         this.name.set(item.name);
+        if (item.category && !this.categories.includes(item.category)) {
+          this.categories.unshift(item.category);
+        }
         this.category.set(item.category);
         this.unitOfMeasure.set(item.unitOfMeasure);
         this.quantityOnHand.set(item.quantityOnHand);

@@ -331,8 +331,8 @@ public sealed class FinishedFurnitureService(IFinishedFurnitureRepository reposi
                 : "No outbound movement yet";
 
             var lastSummary = latestOut is not null
-                ? $"{latestOut.CreatedAt:dd MMM} · {(latestOut.MovementType == "POS_SALE" ? "trg_pos_stock_deduct" : MapMovementLabel(latestOut.MovementType))}"
-                : "Threshold alert · current_stock <= min_reorder_level";
+                ? $"{latestOut.CreatedAt:dd MMM} · {MapMovementLabel(latestOut.MovementType)}"
+                : "Below minimum stock level";
 
             var suggestedQty = item.RestockRequestedQty > 0
                 ? item.RestockRequestedQty
@@ -351,7 +351,7 @@ public sealed class FinishedFurnitureService(IFinishedFurnitureRepository reposi
             else if (item.CurrentStock <= 0)
             {
                 alertStatus = "OUT_OF_STOCK";
-                alertLabel = "Out of Stock (POS Locked)";
+                alertLabel = "Out of Stock";
                 actionLabel = item.RestockRequested ? "Urgent Restock Sent" : "Urgent Restock";
             }
             else

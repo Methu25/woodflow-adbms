@@ -80,9 +80,9 @@
   <!-- Page Header Row (Matches Screen 04: 1:271) -->
   <div class="page-header-row">
     <div>
-      <h1 id="audit-heading">Stock Audit &amp; Adjustment</h1>
+      <h1 id="audit-heading">Stock Count &amp; Adjustments</h1>
       <p class="page-subtitle">
-        Reconcile physical showroom counts against system quantities with mandatory variance notes
+        Enter real floor counts to fix any stock differences
       </p>
     </div>
 
@@ -109,8 +109,8 @@
   <!-- Physical Stock Count Session Banner (Matches Screen 04: 1:277) -->
   <div class="audit-session-bar">
     <div class="session-info">
-      <h2>Physical Stock Count Session: {{ sessionCode() }}</h2>
-      <p>Edit physical counts below to record discrepancies before applying</p>
+      <h2>Stock Count: {{ sessionCode() }}</h2>
+      <p>Update the physical count for any item that does not match system stock</p>
     </div>
 
     <div class="session-metrics">
@@ -142,9 +142,9 @@
           <tr>
             <th scope="col">PRODUCT &amp; SKU</th>
             <th scope="col" class="col-system">SYSTEM COUNT</th>
-            <th scope="col" class="col-physical">PHYSICAL COUNT (EDITABLE)</th>
-            <th scope="col" class="col-variance">VARIANCE</th>
-            <th scope="col">ITEM ADJUSTMENT REASON (MANDATORY)</th>
+            <th scope="col" class="col-physical">PHYSICAL COUNT</th>
+            <th scope="col" class="col-variance">DIFFERENCE</th>
+            <th scope="col">REASON FOR CHANGE</th>
           </tr>
         </thead>
         <tbody>

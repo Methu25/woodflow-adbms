@@ -5,15 +5,15 @@
       <span class="breadcrumb-separator">/</span>
       <a routerLink="/inventory/raw-materials">Raw Materials</a>
       <span class="breadcrumb-separator">/</span>
-      <span>Consumption Log</span>
+      <span>Issue to Job</span>
     </div>
     <div class="status-pill-live">
       <span class="status-dot-pulse"></span>
-      <span>ACID Stock-Out · FOR UPDATE Lock &amp; Trigger Active</span>
+      <span>Kottawa Workshop Store</span>
     </div>
   </div>
 
-  <!-- Inventory Section Switcher (Option 1: Finished Furniture Inventory vs Option 2: Raw Materials & Supplies) -->
+  <!-- Inventory Section Switcher -->
   <div class="inv-section-switcher" role="navigation" aria-label="Inventory module switcher">
     <span class="switcher-label">Inventory Workspace Mode</span>
     <div class="switcher-pills">
@@ -29,24 +29,23 @@
   </div>
 
   <nav class="subnav-bar" aria-label="Raw Materials Sub-navigation">
-    <a routerLink="/inventory/raw-materials" class="subnav-link">01. Stock Dashboard</a>
-    <a routerLink="/inventory/raw-materials/new" class="subnav-link">02. New Material Master</a>
-    <a routerLink="/inventory/raw-materials/grn" class="subnav-link">03. Restock GRN</a>
+    <a routerLink="/inventory/raw-materials" class="subnav-link">01. Stock List</a>
+    <a routerLink="/inventory/raw-materials/new" class="subnav-link">02. Add Material</a>
+    <a routerLink="/inventory/raw-materials/grn" class="subnav-link">03. Receive Stock (GRN)</a>
     <a routerLink="/inventory/suppliers" class="subnav-link">04. Suppliers</a>
-    <a routerLink="/inventory/raw-materials/consumption" class="subnav-link active-link">05. Consumption Log</a>
+    <a routerLink="/inventory/raw-materials/consumption" class="subnav-link active-link">05. Issue to Job</a>
     <a routerLink="/inventory/raw-materials/reorder" class="subnav-link">06. Low-Stock Reorder</a>
-    <a routerLink="/inventory/raw-materials/allocation" class="subnav-link">07. Job Allocation</a>
   </nav>
 
   <div class="header-row">
     <div class="header-titles">
-      <h1>Workshop Material Consumption &amp; Job Issue Log</h1>
-      <p>Issue timber, hardware, coatings &amp; upholstery supplies to workshop jobs with atomic stock deduction and low-stock trigger monitoring</p>
+      <h1>Issue Materials to Job</h1>
+      <p>Assign timber, hardware, or supplies to a workshop job and deduct from stock</p>
     </div>
     <div class="header-actions">
-      <a routerLink="/inventory/raw-materials" class="btn-secondary-rm">&larr; Stock Dashboard</a>
+      <a routerLink="/inventory/raw-materials" class="btn-secondary-rm">&larr; Stock List</a>
       <button type="button" class="btn-secondary-rm" (click)="refreshData()" [disabled]="loading()">
-        {{ loading() ? 'Refreshing...' : 'Refresh Ledger' }}
+        {{ loading() ? 'Refreshing...' : 'Refresh' }}
       </button>
     </div>
   </div>
@@ -55,28 +54,28 @@
     <div class="rm-card">
       <div class="kpi-label">Issues Logged</div>
       <div class="kpi-value">{{ totalIssuesCount() }}</div>
-      <div class="rm-muted">Recent Workshop Material Issues</div>
+      <div class="rm-muted">Recent job issues</div>
     </div>
     <div class="rm-card">
       <div class="kpi-label">Total Units Issued</div>
       <div class="kpi-value">{{ totalUnitsIssued() | number:'1.2-2' }}</div>
-      <div class="rm-muted">Cumulative Workshop Consumption</div>
+      <div class="rm-muted">Materials used by workshop</div>
     </div>
     <div class="rm-card" [class.alert-card]="triggeredAlertsCount() > 0">
-      <div class="kpi-label">Trigger Alerts Fired</div>
+      <div class="kpi-label">Low-Stock Warnings</div>
       <div class="kpi-value">{{ triggeredAlertsCount() }}</div>
-      <div class="rm-muted">Issues At Low / Critical Threshold</div>
+      <div class="rm-muted">Issues that reached low stock</div>
     </div>
     <div class="rm-card" [class.alert-card]="lowStockSkuCount() > 0">
-      <div class="kpi-label">Active Low-Stock SKUs</div>
+      <div class="kpi-label">Items Low on Stock</div>
       <div class="kpi-value">{{ lowStockSkuCount() }}</div>
-      <div class="rm-muted">Materials Requiring Reorder</div>
+      <div class="rm-muted">Need restocking</div>
     </div>
   </div>
 
   @if (errorMessage()) {
     <div class="flex-between banner CRITICAL" role="alert">
-      <span><strong>Consumption Error:</strong> {{ errorMessage() }}</span>
+      <span><strong>Error:</strong> {{ errorMessage() }}</span>
     </div>
   }
 
@@ -87,7 +86,7 @@
         Deducted -{{ rec.quantityIssued | number:'1.2-2' }} {{ rec.unitOfMeasure }} of
         <span class="mono">{{ rec.materialCode }}</span> ({{ rec.materialName }})
         for {{ rec.artisanName }} &middot;
-        <span class="pill" [ngClass]="impactPillClass(rec.triggerImpact)">{{ rec.triggerImpact }}</span>
+        <span class="pill" [ngClass]="impactPillClass(rec.triggerImpact)">{{ impactLabel(rec.triggerImpact) }}</span>
       </div>
       <div class="banner-links">
         @if (rec.triggerImpact !== 'DEDUCTED') {
@@ -95,7 +94,7 @@
             + Restock Now &rarr;
           </a>
         } @else {
-          <a routerLink="/inventory/raw-materials" class="banner-link ok-text">View Dashboard &rarr;</a>
+          <a routerLink="/inventory/raw-materials" class="banner-link ok-text">View Stock List &rarr;</a>
         }
       </div>
     </div>
@@ -103,36 +102,34 @@
 
   <div class="consumption-layout">
     <div class="rm-card">
-      <h2 class="card-title">Issue Raw Material to Workshop Job</h2>
+      <h2 class="card-title">Issue Material to Workshop Job</h2>
 
       @if (!canIssue()) {
         <div class="flex-between banner LOW">
-          Read-only view: issuing raw materials requires <code>inventory.edit</code> permission.
+          View only: you do not have permission to issue materials.
         </div>
       }
 
       <form (submit)="onSubmit($event)">
         <div class="form-grid-2">
           <div class="form-group">
-            <label class="field-label" for="consMaterial">Raw Material SKU <span class="accent">*</span></label>
+            <label class="field-label" for="consMaterial">Material <span class="accent">*</span></label>
             <select
               id="consMaterial"
               class="form-control"
-              [value]="selectedMaterialId() ?? ''"
               (change)="onMaterialChange($event)"
               required>
-              <option value="">-- Select Raw Material SKU --</option>
+              <option value="" [selected]="selectedMaterialId() === null">-- Select Material --</option>
               @for (mat of materials(); track mat.materialId) {
-                <option [value]="mat.materialId">
+                <option [value]="mat.materialId" [selected]="selectedMaterialId() === mat.materialId">
                   {{ mat.materialCode }} &middot; {{ mat.name }} (Avail: {{ mat.quantityOnHand | number:'1.2-2' }} {{ mat.unitOfMeasure }})
                 </option>
               }
             </select>
-            <span class="rm-muted">Locked via SELECT ... FOR UPDATE before stock deduction</span>
           </div>
 
           <div class="form-group">
-            <label class="field-label" for="consJobId">Workshop Job Reference <span class="accent">*</span></label>
+            <label class="field-label" for="consJobId">Job Reference <span class="accent">*</span></label>
             <input
               id="consJobId"
               type="text"
@@ -141,7 +138,6 @@
               [value]="jobId()"
               (input)="onJobIdChange($event)"
               required />
-            <span class="rm-muted">Carpentry, finishing, or custom-order workshop ticket code</span>
           </div>
         </div>
 
@@ -165,35 +161,32 @@
               required />
             @if (selectedMaterial(); as mat) {
               @if (isInsufficientStock()) {
-                <span class="rm-muted accent">Exceeds available yard stock ({{ mat.quantityOnHand | number:'1.2-2' }} {{ mat.unitOfMeasure }})</span>
+                <span class="rm-muted accent">Not enough stock (available: {{ mat.quantityOnHand | number:'1.2-2' }} {{ mat.unitOfMeasure }})</span>
               } @else {
-                <span class="rm-muted">Available on-hand: {{ mat.quantityOnHand | number:'1.2-2' }} {{ mat.unitOfMeasure }}</span>
+                <span class="rm-muted">Available: {{ mat.quantityOnHand | number:'1.2-2' }} {{ mat.unitOfMeasure }}</span>
               }
-            } @else {
-              <span class="rm-muted">Enforced by CHECK (quantity_issued &gt; 0)</span>
             }
           </div>
 
           <div class="form-group">
-            <label class="field-label" for="consArtisan">Artisan / Carpenter <span class="accent">*</span></label>
+            <label class="field-label" for="consArtisan">Worker / Carpenter <span class="accent">*</span></label>
             <input
               id="consArtisan"
               type="text"
               class="form-control"
-              placeholder="e.g. Master Carpenter Piyadasa"
+              placeholder="e.g. Piyadasa"
               [value]="artisanName()"
               (input)="onArtisanChange($event)"
               required />
-            <span class="rm-muted">Workshop craftsman receiving the stock</span>
           </div>
         </div>
 
         <div class="form-group">
-          <label class="field-label" for="consNotes">Production Stage &amp; Usage Notes</label>
+          <label class="field-label" for="consNotes">Notes</label>
           <textarea
             id="consNotes"
             class="form-control"
-            placeholder="e.g. Framing planks for Kandy King Bed headboard, cut to 6ft lengths..."
+            placeholder="e.g. Cut planks for Kandy King Bed headboard..."
             [value]="notes()"
             (input)="onNotesChange($event)"></textarea>
         </div>
@@ -206,23 +199,23 @@
             type="submit"
             class="btn-primary-rm"
             [disabled]="submitting() || !canIssue() || !selectedMaterialId() || isInsufficientStock()">
-            {{ submitting() ? 'Deducting Stock...' : 'Issue Material & Deduct Stock' }}
+            {{ submitting() ? 'Saving...' : 'Issue Material' }}
           </button>
         </div>
       </form>
     </div>
 
     <div class="rm-card preview-card">
-      <h3 class="card-title" style="font-size:16px">Live Stock-Out &amp; Trigger Inspector</h3>
+      <h3 class="card-title" style="font-size:16px">Stock Preview</h3>
 
       @if (selectedMaterial(); as mat) {
         <div class="inset-box">
-          <div class="field-label">Projected Stock Transition &middot; <span class="mono">{{ mat.materialCode }}</span></div>
+          <div class="field-label">Updated Stock &middot; <span class="mono">{{ mat.materialCode }}</span></div>
           <div class="flex-row">
             <span>{{ mat.quantityOnHand | number:'1.2-2' }}</span>
             <span>&rarr;</span>
             @if (isInsufficientStock()) {
-              <strong class="accent">INSUFFICIENT STOCK</strong>
+              <strong class="accent">Not enough stock</strong>
             } @else {
               <strong [class.accent]="projectedStatus() !== 'HEALTHY'" [class.ok-text]="projectedStatus() === 'HEALTHY'">
                 {{ projectedOnHand() | number:'1.2-2' }} {{ mat.unitOfMeasure }}
@@ -239,94 +232,68 @@
             </span>
           </div>
           @if (isInsufficientStock()) {
-            <div class="accent rm-muted">Transaction will roll back: requested amount exceeds yard balance.</div>
+            <div class="accent rm-muted">Reduce the quantity to match available stock.</div>
           } @else if (willFireLowStockTrigger()) {
             <div class="accent rm-muted">
-              &bull; Will fire <code>trg_check_low_raw_stock</code> ({{ projectedTriggerImpact() }}) at or below {{ mat.reorderLevel | number:'1.2-2' }} {{ mat.unitOfMeasure }}.
+              &bull; This will put the item below its minimum level ({{ mat.reorderLevel | number:'1.2-2' }} {{ mat.unitOfMeasure }}).
             </div>
           } @else {
-            <div class="ok-text rm-muted">&check; Remaining balance stays above safety reorder level ({{ mat.reorderLevel | number:'1.2-2' }} {{ mat.unitOfMeasure }}).</div>
+            <div class="ok-text rm-muted">&check; Stock stays above the minimum level ({{ mat.reorderLevel | number:'1.2-2' }} {{ mat.unitOfMeasure }}).</div>
           }
         </div>
 
         <div class="inset-box">
           <div class="flex-between kpi-row">
-            <span>Safety Reorder Level:</span>
+            <span>Minimum Level:</span>
             <span>{{ mat.reorderLevel | number:'1.2-2' }} {{ mat.unitOfMeasure }}</span>
           </div>
           <div class="flex-between kpi-row">
-            <span>Storage Bay:</span>
+            <span>Storage Location:</span>
             <span>{{ mat.storageLocation }}</span>
           </div>
           <div class="flex-between kpi-row">
-            <span>Standard Unit Cost:</span>
+            <span>Unit Cost:</span>
             <span>Rs. {{ mat.unitCost | number:'1.2-2' }}</span>
           </div>
           <div class="flex-between kpi-row">
-            <span>Issued Material Cost:</span>
+            <span>Issued Cost:</span>
             <strong>Rs. {{ issuedCostLkr() | number:'1.2-2' }}</strong>
           </div>
           <div class="flex-between kpi-row" style="margin-bottom:0;padding-top:6px;border-top:1px dashed #cfe2f3;font-weight:700;color:#073763">
-            <span>Remaining SKU Valuation:</span>
+            <span>Remaining Value:</span>
             <span>Rs. {{ projectedValuationLkr() | number:'1.2-2' }}</span>
           </div>
         </div>
       } @else {
         <div class="inset-box rm-muted">
-          Select a raw material SKU on the left to inspect its stock deduction and low-stock trigger impact.
+          Choose a material on the left to preview the updated stock balance and cost.
         </div>
       }
-
-      <h4 class="field-label">PostgreSQL ACID Stock-Out Pipeline</h4>
-      <ul style="list-style:none;padding:0;margin:6px 0 0;font-size:11px">
-        <li class="flex-between constraint-item">
-          <span class="mono rm-muted">1. SELECT ... FOR UPDATE</span>
-          <span class="ok-text">ROW LOCK</span>
-        </li>
-        <li class="flex-between constraint-item">
-          <span class="mono rm-muted">2. Stock Balance Guard</span>
-          <span [class.accent]="isInsufficientStock()" [class.ok-text]="!isInsufficientStock()">
-            {{ isInsufficientStock() ? 'BLOCKED' : 'PASS' }}
-          </span>
-        </li>
-        <li class="flex-between constraint-item">
-          <span class="mono rm-muted">3. UPDATE raw_materials</span>
-          <span class="ok-text">-QTY DEDUCT</span>
-        </li>
-        <li class="flex-between constraint-item">
-          <span class="mono rm-muted">4. INSERT consumptions</span>
-          <span class="ok-text">AUDIT LOGGED</span>
-        </li>
-        <li class="flex-between constraint-item">
-          <span class="mono rm-muted">5. trg_check_low_raw_stock</span>
-          <span class="pill" [ngClass]="impactPillClass(projectedTriggerImpact())">{{ projectedTriggerImpact() }}</span>
-        </li>
-      </ul>
     </div>
   </div>
 
   <div class="rm-card ledger-card">
     <div class="flex-between ledger-header">
       <div>
-        <h2 class="card-title" style="font-size:16px;border:0;padding:0;margin:0">Workshop Consumption Ledger</h2>
-        <p class="rm-muted">Immutable issue log from <code>raw_material_consumptions</code> with live threshold status</p>
+        <h2 class="card-title" style="font-size:16px;border:0;padding:0;margin:0">Recent Job Issues</h2>
+        <p class="rm-muted">History of materials issued to workshop jobs</p>
       </div>
       <div class="ledger-controls">
-        <div class="impact-pills" role="group" aria-label="Filter by trigger impact">
+        <div class="impact-pills" role="group" aria-label="Filter by stock status">
           @for (f of impactFilters; track f) {
             <button
               type="button"
               class="impact-pill"
               [class.active]="impactFilter() === f"
               (click)="selectImpactFilter(f)">
-              {{ f === 'ALL' ? 'All' : f }}
+              {{ impactLabel(f) }}
             </button>
           }
         </div>
         <input
           type="text"
           class="form-control search-input"
-          placeholder="Filter Job #, SKU, artisan or notes..."
+          placeholder="Search job #, material, or worker..."
           [value]="ledgerSearch()"
           (input)="onLedgerSearch($event)" />
       </div>
@@ -336,17 +303,17 @@
       <thead>
         <tr>
           <th>Job Reference</th>
-          <th>Material SKU &amp; Notes</th>
+          <th>Material &amp; Notes</th>
           <th>Qty Issued</th>
-          <th>Artisan / Craftsman</th>
-          <th>Issued Date &amp; Time</th>
-          <th>Trigger Impact</th>
+          <th>Worker / Carpenter</th>
+          <th>Date &amp; Time</th>
+          <th>Stock Status</th>
         </tr>
       </thead>
       <tbody>
         @if (loading() && consumptions().length === 0) {
           <tr>
-            <td colspan="6" class="empty-state">Loading workshop consumption ledger...</td>
+            <td colspan="6" class="empty-state">Loading job issues...</td>
           </tr>
         } @else {
           @for (c of filteredConsumptions(); track c.jobMaterialId) {
@@ -367,13 +334,13 @@
               <td><span class="rm-muted">{{ c.issuedAt | date:'medium' }}</span></td>
               <td>
                 <span class="pill" [ngClass]="impactPillClass(c.triggerImpact)">
-                  {{ c.triggerImpact }}
+                  {{ impactLabel(c.triggerImpact) }}
                 </span>
               </td>
             </tr>
           } @empty {
             <tr>
-              <td colspan="6" class="empty-state">No consumption entries match the current filter.</td>
+              <td colspan="6" class="empty-state">No job issues match your filter.</td>
             </tr>
           }
         }

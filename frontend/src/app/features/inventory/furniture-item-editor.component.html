@@ -71,11 +71,11 @@
     }
   </nav>
 
-  <!-- Page Header Row (Matches Screen 02: 1:840) -->
+  <!-- Page Header Row -->
   <div class="page-header-row">
     <div>
-      <h1 id="editor-heading">Add / Edit Finished Furniture Item</h1>
-      <p class="page-subtitle">Manage showroom product imagery, barcode mapping, wood grade, pricing &amp; reorder rules</p>
+      <h1 id="editor-heading">{{ isEditMode() ? 'Edit Furniture Item' : 'Add Furniture Item' }}</h1>
+      <p class="page-subtitle">Enter the item name, barcode, price, and stock details below</p>
     </div>
 
     <a routerLink="/inventory" class="btn-back-catalog">
@@ -230,12 +230,12 @@
       </div>
     </aside>
 
-    <!-- Right Column: Finished Furniture Item Specifications Form -->
+    <!-- Right Column: Item Details Form -->
     <div class="specs-panel">
       <div class="specs-header">
-        <h2>Finished Furniture Item Specifications</h2>
+        <h2>Item Details</h2>
         <span class="mode-badge">
-          {{ isEditMode() ? 'Edit Mode · SKU Active' : 'Create Mode · New SKU' }}
+          {{ isEditMode() ? 'Editing Item' : 'New Item' }}
         </span>
       </div>
 
@@ -279,10 +279,10 @@
           />
         </div>
 
-        <!-- Row 3: Category Dropdown * & Primary Wood Type * -->
+        <!-- Row 3: Category * & Primary Wood Type * -->
         <div class="form-row-2">
           <div class="field-group">
-            <label for="category-select">Category Dropdown *</label>
+            <label for="category-select">Category *</label>
             <select id="category-select" formControlName="category">
               @for (cat of categories(); track cat) {
                 <option [value]="cat">{{ cat }}</option>
@@ -291,7 +291,7 @@
           </div>
 
           <div class="field-group">
-            <label for="wood-select">Primary Wood Type *</label>
+            <label for="wood-select">Wood Type *</label>
             <select id="wood-select" formControlName="primaryWoodType">
               @for (wood of woodTypes(); track wood) {
                 <option [value]="wood">{{ wood }}</option>

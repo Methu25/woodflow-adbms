@@ -71,12 +71,12 @@
     }
   </nav>
 
-  <!-- Page Header Row (Matches Screen 06: 18:1639) -->
+  <!-- Page Header Row -->
   <div class="page-header-row">
     <div>
-      <h1 id="details-heading">Showroom Item Details, Price Card &amp; SKU Tag</h1>
+      <h1 id="details-heading">Item Details &amp; Price Tag</h1>
       <p class="page-subtitle">
-        Inspect single-SKU specifications, print showroom barcode price cards &amp; monitor trg_pos_stock_deduct history
+        View item details, print the showroom barcode tag, and check recent stock history
       </p>
     </div>
 
@@ -85,7 +85,7 @@
         ← Back to Catalog
       </a>
       <button type="button" class="btn-print-tag" (click)="printPriceTag()">
-        🖨 Print SKU Price Tag
+        🖨 Print Price Tag
       </button>
     </div>
   </div>
@@ -96,23 +96,23 @@
     </div>
   }
 
-  <!-- Two-Column Layout matching Screen 06 (Left 440px Product & SKU Tag, Right 692px DB & Trigger Log) -->
+  <!-- Two-Column Layout -->
   <div class="details-grid">
-    <!-- Left Column: Showroom Display Item & Printable Floor Price Tag (18:1647) -->
+    <!-- Left Column: Showroom Display Item & Printable Floor Price Tag -->
     <aside class="left-tag-panel" aria-labelledby="left-panel-title">
       <div class="panel-header-row">
-        <h2 id="left-panel-title">Showroom Display Item &amp; Floor Price Tag</h2>
+        <h2 id="left-panel-title">Showroom Price Tag</h2>
         <span class="stock-status-pill" [class.out]="(item()?.currentStock ?? 0) <= 0">
           <span class="dot" aria-hidden="true"></span>
           {{ stockStatusBadgeText() }}
         </span>
       </div>
 
-      <!-- Showcase Illustration Stage (392x192) -->
+      <!-- Showcase Illustration Stage -->
       <div class="showcase-stage">
         <div class="stage-overlay-chips">
-          <span class="stage-chip">product_id: #{{ displayProductId() }}</span>
-          <span class="stage-chip">{{ item()?.primaryWoodType ?? 'Timber Spec' }}</span>
+          <span class="stage-chip">{{ item()?.skuCode ?? '—' }}</span>
+          <span class="stage-chip">{{ item()?.primaryWoodType ?? 'Wood' }}</span>
         </div>
 
         <svg viewBox="0 0 392 192" fill="none" class="showcase-svg" aria-hidden="true">
@@ -193,14 +193,14 @@
         </div>
 
         <p class="pos-ready-caption">
-          POS Counter Ready · Scan EAN-13 Barcode on Member 1 POS Screen
+          Ready for checkout · Scan barcode at the POS counter
         </p>
       </div>
 
-      <!-- Bottom Tag Action Buttons (18:1734, 18:1736) -->
+      <!-- Bottom Tag Action Buttons -->
       <div class="left-bottom-actions">
         <button type="button" class="btn-download-pdf" (click)="printPriceTag()">
-          Download Tag PDF
+          Print / Save PDF
         </button>
         <button
           type="button"
@@ -208,7 +208,7 @@
           (click)="editItemSpecs()"
           [disabled]="!item() || !permissions.has('inventory.edit')"
         >
-          Edit Item Specs
+          Edit Item
         </button>
         @if (permissions.has('inventory.delete')) {
           <button
@@ -217,21 +217,25 @@
             (click)="deactivateItem()"
             [disabled]="!item() || deleting()"
           >
-            {{ deleting() ? 'Deactivating…' : 'Deactivate SKU' }}
+            {{ deleting() ? 'Removing…' : 'Remove Item' }}
           </button>
         }
       </div>
     </aside>
 
-    <!-- Right Column: Database Record & POS Exposure + SKU Trigger Log -->
+    <!-- Right Column: Stock Summary & Recent History -->
     <div class="right-column-stack">
-      <!-- Top Card: Database Record & Live POS Stock Exposure (18:1738) -->
+      <!-- Top Card: Stock & Pricing Summary -->
       <section class="db-exposure-card" aria-labelledby="db-card-title">
         <div class="db-card-header">
-          <h2 id="db-card-title">Database Record &amp; Live POS Stock Exposure (finished_furniture)</h2>
+          <h2 id="db-card-title">Stock &amp; Pricing Summary</h2>
           <span class="controller-pill">
             <span class="dot" aria-hidden="true"></span>
-            FinishedGoodsController
+            @if ((item()?.currentStock ?? 0) > 0) {
+              Ready for Sale
+            } @else {
+              Out of Stock
+            }
           </span>
         </div>
 
@@ -245,7 +249,7 @@
             @if ((item()?.currentStock ?? 0) > 0) {
               <span class="kpi-sub green">● Available for POS</span>
             } @else {
-              <span class="kpi-sub muted">● POS Locked (Out of Stock)</span>
+              <span class="kpi-sub muted">● Blocked at POS</span>
             }
           </div>
 
@@ -262,22 +266,27 @@
           </div>
 
           <div class="mini-kpi">
-            <span class="kpi-label">DB TRIGGER STATUS</span>
-            <strong class="kpi-trigger-name">trg_pos_stock_deduct</strong>
-            <span class="kpi-sub green">● Auto-Deduct Enabled</span>
+            <span class="kpi-label">POS STATUS</span>
+            @if ((item()?.currentStock ?? 0) > 0) {
+              <strong class="kpi-trigger-name">Active</strong>
+              <span class="kpi-sub green">● Auto-updates on sale</span>
+            } @else {
+              <strong class="kpi-trigger-name">Locked</strong>
+              <span class="kpi-sub muted">● Restock to sell</span>
+            }
           </div>
         </div>
 
-        <!-- Technical Metadata Box (18:1761) -->
+        <!-- Item Metadata Box -->
         <div class="db-metadata-box">
           <div class="meta-top-grid">
             <div>
-              <span class="meta-label">PRIMARY KEY (product_id)</span>
-              <strong class="meta-val">{{ displayProductId() }} (INT · 3NF Normalized)</strong>
+              <span class="meta-label">ITEM CODE</span>
+              <strong class="meta-val">{{ item()?.skuCode ?? '—' }}</strong>
             </div>
             <div>
-              <span class="meta-label">FOREIGN KEY (category_id)</span>
-              <strong class="meta-val">{{ item()?.categoryCode ?? '—' }} · {{ item()?.category ?? '—' }}</strong>
+              <span class="meta-label">CATEGORY</span>
+              <strong class="meta-val">{{ item()?.category ?? '—' }}</strong>
             </div>
             <div>
               <span class="meta-label">SHOWROOM ZONE</span>
@@ -289,28 +298,28 @@
 
           <div class="meta-bottom-grid">
             <div>
-              <span class="meta-label">WOOD &amp; FINISH SPECIFICATION</span>
+              <span class="meta-label">WOOD &amp; FINISH</span>
               <strong class="meta-val">{{ item()?.primaryWoodType ?? '—' }} · {{ item()?.dimensionsFinish ?? '—' }}</strong>
             </div>
             <div>
-              <span class="meta-label">API ENDPOINT (MEMBER 1 POS LINK)</span>
-              <code class="api-endpoint-code">GET /api/finished-goods/{{ item()?.skuCode ?? '—' }}/availability</code>
+              <span class="meta-label">NOTES &amp; WARRANTY</span>
+              <strong class="meta-val">{{ item()?.descriptionNotes ?? '—' }}</strong>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Bottom Card: SKU Stock Movements & trg_pos_stock_deduct Execution Log (18:1773) -->
+      <!-- Bottom Card: Recent Stock History -->
       <section class="trigger-log-card" aria-labelledby="trigger-log-title">
         <div class="trigger-log-header">
           <div>
-            <h2 id="trigger-log-title">SKU Stock Movements &amp; trg_pos_stock_deduct Execution Log</h2>
+            <h2 id="trigger-log-title">Recent Stock History</h2>
             <p class="trigger-sub">
-              Real-time audit trail from stock_movements table for SKU {{ item()?.skuCode ?? 'FF-LIV-001' }}
+              Latest stock changes for {{ item()?.skuCode ?? 'this item' }}
             </p>
           </div>
           <button type="button" class="btn-quick-audit" (click)="quickAuditCount()">
-            Quick Audit Count
+            Count Stock
           </button>
         </div>
 
@@ -318,10 +327,10 @@
           <table class="trigger-table">
             <thead>
               <tr>
-                <th scope="col">MOVEMENT ID &amp; TIME</th>
-                <th scope="col">MOVEMENT TYPE / DB TRIGGER</th>
-                <th scope="col" class="col-right">DELTA</th>
-                <th scope="col" class="col-right">AFTER</th>
+                <th scope="col">ID &amp; DATE</th>
+                <th scope="col">TYPE</th>
+                <th scope="col" class="col-right">CHANGE</th>
+                <th scope="col" class="col-right">STOCK AFTER</th>
                 <th scope="col">REFERENCE</th>
               </tr>
             </thead>
@@ -356,7 +365,7 @@
                 </tr>
               } @empty {
                 <tr>
-                  <td colspan="5" class="ref-code">No stock movements recorded for this SKU yet.</td>
+                  <td colspan="5" class="ref-code">No stock movements recorded for this item yet.</td>
                 </tr>
               }
             </tbody>
@@ -364,7 +373,7 @@
         </div>
 
         <div class="trigger-rule-callout">
-          PostgreSQL Trigger Rule: Every confirmed row in invoice_items automatically decrements current_stock.
+          Stock automatically decreases whenever a POS sale is completed.
         </div>
       </section>
     </div>

@@ -91,8 +91,14 @@ export class SupplierDirectoryComponent implements OnInit {
     this.searchQuery.set(val);
   }
 
+  onLeadTimeChange(event: Event): void {
+    const parsed = parseInt((event.target as HTMLInputElement).value, 10);
+    this.newLeadTimeDays.set(Number.isFinite(parsed) && parsed > 0 ? parsed : 3);
+  }
+
   toggleStatus(supplier: SupplierItem): void {
     const nextStatus = !supplier.isActive;
+    this.errorMessage.set(null);
     this.service.updateSupplier(supplier.supplierId, {
       companyName: supplier.companyName,
       contactPerson: supplier.contactPerson,
@@ -106,7 +112,7 @@ export class SupplierDirectoryComponent implements OnInit {
         this.suppliers.update(list => list.map(s => s.supplierId === updated.supplierId ? updated : s));
       },
       error: (err) => {
-        alert(err?.error?.message || 'Could not update supplier status.');
+        this.errorMessage.set(err?.error?.message || 'Could not update supplier status.');
       }
     });
   }

@@ -1,0 +1,384 @@
+<div class="tracking-shell">
+  <!-- Header Row -->
+  <div class="tracking-header">
+    <div>
+      <h1 class="tracking-title">Custom Order Production Tracking</h1>
+      <p class="tracking-subtitle">
+        Member 3 · Workshop Carpentry &amp; Framework (Stages 1–2) · Hand over completed frames to Member 4 (Finishing &amp; Delivery)
+      </p>
+    </div>
+    <div class="header-actions">
+      <button
+        type="button"
+        class="btn-history"
+        [class.active]="selectedView() === 'HISTORY'"
+        (click)="openHistory()"
+      >
+        Handed Over &amp; History ({{ dashboard()?.handedOverAndHistoryTotal ?? 0 }})
+      </button>
+      <button type="button" class="btn-refresh" (click)="loadDashboard(); loadSelectedOrders()">
+        Refresh
+      </button>
+    </div>
+  </div>
+
+  <!-- Feedback Banners -->
+  @if (errorMsg()) {
+  <div class="banner banner-error" role="alert">
+    <span>{{ errorMsg() }}</span>
+    <button type="button" class="banner-close" (click)="errorMsg.set('')" aria-label="Dismiss error">✕</button>
+  </div>
+  }
+  @if (successMsg()) {
+  <div class="banner banner-success" role="status">
+    <span>{{ successMsg() }}</span>
+    <button type="button" class="banner-close" (click)="successMsg.set('')" aria-label="Dismiss notice">✕</button>
+  </div>
+  }
+
+  @if (loadingDashboard() && !dashboard()) {
+    <div class="loading-box">Loading custom order tracking...</div>
+  }
+
+  @if (dashboard(); as dash) {
+    <!-- Member 3 Active Custom Order Tracking (Stages 1 & 2 only) -->
+    <section class="tracking-section" aria-labelledby="custom-tracking-heading">
+      <div class="section-head">
+        <div>
+          <h2 id="custom-tracking-heading">Custom Order Tracking (Stages 1–2)</h2>
+          <p>Confirmed custom orders after 1/3 advance payment · Click a stage card to view orders and advance to Finishing</p>
+        </div>
+        <span class="section-pill">{{ dash.activeCustomTotal }} Active</span>
+      </div>
+      <span class="section-pill">{{ dash.activeCustomTotal }} Active</span>
+    </div>
+
+      <div class="stage-cards-grid two-col">
+        @for (card of dash.customStages; track card.stage) {
+          <button
+            type="button"
+            class="stage-card"
+            [class.selected]="selectedView() === 'STAGE' && selectedStage() === card.stage"
+            (click)="selectStageCard(card.stage)"
+          >
+            <div class="stage-card-top">
+              <span class="stage-card-label">{{ card.label }}</span>
+              <span class="stage-count-badge">{{ card.count }}</span>
+            </div>
+            <p class="stage-card-desc">{{ card.description }}</p>
+          </button>
+        }
+      </div>
+      <span class="section-pill neutral">{{ dash.activeNonCustomTotal }} Active</span>
+    </div>
+  }
+
+  <!-- Filtered Stage / History Order Table -->
+  @if (selectedView()) {
+    <section class="orders-table-card" aria-label="Filtered custom orders">
+      <div class="table-toolbar">
+        <div>
+          <h3>{{ selectedTableTitle() }}</h3>
+          <span class="table-count">{{ orders().length }} order(s)</span>
+        </div>
+        <div class="toolbar-controls">
+          <input
+            type="search"
+            class="table-search"
+            [ngModel]="searchTerm()"
+            (ngModelChange)="searchTerm.set($event)"
+            (keyup.enter)="loadSelectedOrders()"
+            placeholder="Search order ID, customer, item..."
+            aria-label="Filter custom orders"
+          />
+          <button type="button" class="btn-secondary-sm" (click)="loadSelectedOrders()">Search</button>
+          <button type="button" class="btn-ghost-sm" (click)="clearSelection()">Close Table</button>
+        </div>
+      </div>
+      <div class="toolbar-controls">
+        <input type="search" class="table-search" [ngModel]="searchTerm()" (ngModelChange)="searchTerm.set($event)"
+          (keyup.enter)="loadSelectedOrders()" placeholder="Search order ID, customer, item..."
+          aria-label="Filter tracked orders" />
+        <button type="button" class="btn-secondary-sm" (click)="loadSelectedOrders()">Search</button>
+        <button type="button" class="btn-ghost-sm" (click)="clearSelection()">Close Table</button>
+      </div>
+    </div>
+
+      @if (loadingOrders()) {
+        <div class="loading-box">Loading orders...</div>
+      } @else if (orders().length === 0) {
+        <div class="empty-box">No custom orders found in this view.</div>
+      } @else {
+        <div class="table-scroll">
+          <table class="tracking-table">
+            <thead>
+              <tr>
+                <th>Order ID</th>
+                <th>Customer</th>
+                <th>Item &amp; Qty</th>
+                <th>Date</th>
+                <th>Stage</th>
+                <th>Location</th>
+                <th>Delivery Address</th>
+                <th>Payment</th>
+                <th class="num-col">Agreed (Rs.)</th>
+                <th class="num-col">Advance (Rs.)</th>
+                <th class="num-col">Paid (Rs.)</th>
+                <th class="num-col">Balance (Rs.)</th>
+                <th class="actions-col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (order of orders(); track order.trackingId) {
+                <tr>
+                  <td class="code-col">
+                    <strong class="order-code">{{ order.orderCode }}</strong>
+                    <span class="type-tag custom">Custom</span>
+                  </td>
+                  <td class="customer-col">{{ order.customerName }}</td>
+                  <td class="item-col">
+                    <span class="item-main">{{ order.itemSummary }}</span>
+                    <span class="qty-badge">Qty {{ order.quantity }}</span>
+                  </td>
+                  <td class="date-col">{{ order.orderDate | date: 'dd MMM yyyy' }}</td>
+                  <td class="stage-col">
+                    <span class="stage-pill" [class.delivered]="order.currentStage === 'DELIVERED'" [class.cancelled]="order.currentStage === 'CANCELLED'">
+                      {{ stageLabel(order.currentStage) }}
+                    </span>
+                  </td>
+                  <td class="loc-col">{{ shortLocationLabel(order.currentLocation) }}</td>
+                  <td class="address-cell">{{ order.deliveryAddress || '—' }}</td>
+                  <td class="pay-col">
+                    <span
+                      class="pay-pill"
+                      [class.paid]="order.paymentStatus === 'PAID'"
+                      [class.partial]="order.paymentStatus === 'PARTIAL'"
+                    >
+                      {{ order.paymentStatus }}
+                    </span>
+                  </td>
+                  <td class="num-col">{{ order.agreedPrice | number: '1.0-0' }}</td>
+                  <td class="num-col">{{ order.advancePaid | number: '1.0-0' }}</td>
+                  <td class="num-col">{{ order.totalPaid | number: '1.0-0' }}</td>
+                  <td class="num-col" [class.balance-due]="order.remainingBalance > 0">
+                    {{ order.remainingBalance | number: '1.0-0' }}
+                  </td>
+                  <td class="actions-col">
+                    <div class="row-actions">
+                      <button type="button" class="act-btn" title="View Details" (click)="openModal(order, 'details')">
+                        View
+                      </button>
+                      @if (canEditTracking() && order.isMember3Editable) {
+                        <button type="button" class="act-btn primary" title="Update Tracking" (click)="openModal(order, 'update')">
+                          Update
+                        </button>
+                      }
+                      @if (isOwner() && order.isMember3Editable) {
+                        <button type="button" class="act-btn" title="Edit Order" (click)="openModal(order, 'edit')">
+                          Edit
+                        </button>
+                      }
+                      @if (isOwner() && order.canCancel) {
+                        <button type="button" class="act-btn danger" title="Cancel Order" (click)="openModal(order, 'cancel')">
+                          Cancel
+                        </button>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  }
+
+  <!-- Modal Backdrop -->
+  @if (activeModal() !== 'none') {
+    <div class="modal-overlay" (click)="closeModal()">
+      <div class="modal-dialog" (click)="$event.stopPropagation()">
+        <div class="modal-head">
+          <h3>
+            @switch (activeModal()) {
+              @case ('details') { Custom Order Details &amp; Tracking History }
+              @case ('update') { Update Carpentry Stage }
+              @case ('edit') { Edit Custom Order (Owner) }
+              @case ('cancel') { Cancel Custom Order (Owner) }
+            }
+          </h3>
+          <button type="button" class="modal-close" (click)="closeModal()" aria-label="Close modal">✕</button>
+        </div>
+
+      <div class="modal-body">
+        @if (loadingDetail() || !selectedDetail()) {
+        <div class="loading-box">Loading order details...</div>
+        } @else {
+        @let detail = selectedDetail()!;
+        @let ord = detail.order;
+
+            <!-- MODAL 1: VIEW DETAILS & HISTORY -->
+            @if (activeModal() === 'details') {
+              <div class="detail-grid">
+                <div><span class="meta-lbl">Order ID</span><strong>{{ ord.orderCode }}</strong></div>
+                <div><span class="meta-lbl">Order Date</span><strong>{{ ord.orderDate | date: 'dd MMM yyyy, h:mm a' }}</strong></div>
+                <div><span class="meta-lbl">Customer</span><strong>{{ ord.customerName }}</strong></div>
+                <div><span class="meta-lbl">Current Location</span><strong>{{ locationLabel(ord.currentLocation) }}</strong></div>
+                <div><span class="meta-lbl">Current Stage</span><strong>{{ stageLabel(ord.currentStage) }}</strong></div>
+                <div><span class="meta-lbl">Workshop Stage</span><strong>{{ productionStageLabel(ord.linkedProductionStage) }}</strong></div>
+                <div class="full-span"><span class="meta-lbl">Item &amp; Quantity</span><strong>{{ ord.itemSummary }} (Qty {{ ord.quantity }})</strong></div>
+                <div class="full-span"><span class="meta-lbl">Delivery Address</span><strong>{{ ord.deliveryAddress || '—' }}</strong></div>
+                <div><span class="meta-lbl">Agreed Price</span><strong>Rs. {{ ord.agreedPrice | number: '1.2-2' }}</strong></div>
+                <div><span class="meta-lbl">Advance Paid</span><strong>Rs. {{ ord.advancePaid | number: '1.2-2' }}</strong></div>
+                <div><span class="meta-lbl">Total Paid</span><strong>Rs. {{ ord.totalPaid | number: '1.2-2' }}</strong></div>
+                <div>
+                  <span class="meta-lbl">Remaining Balance</span>
+                  <strong [class.balance-due]="ord.remainingBalance > 0">Rs. {{ ord.remainingBalance | number: '1.2-2' }}</strong>
+                </div>
+              </div>
+
+        @if (ord.currentStage === 'CANCELLED') {
+        <div class="cancel-summary-box">
+          <strong>Cancelled</strong> — {{ ord.cancellationReason || 'No reason provided' }}
+          <div>
+            Deduction: Rs. {{ (ord.deductionAmount ?? 0) | number: '1.2-2' }} ·
+            Refund: Rs. {{ (ord.refundAmount ?? 0) | number: '1.2-2' }}
+          </div>
+        </div>
+        }
+
+        <h4 class="history-heading">Tracking History</h4>
+        <div class="history-list">
+          @for (entry of detail.history; track entry.historyId) {
+          <div class="history-item">
+            <div class="history-top">
+              <strong>
+                @if (entry.fromStage && entry.fromStage !== entry.toStage) {
+                {{ stageLabel(entry.fromStage) }} → {{ stageLabel(entry.toStage) }}
+                } @else {
+                {{ stageLabel(entry.toStage) }}
+                }
+              </strong>
+              <span>{{ entry.changedAt | date: 'dd MMM yyyy, h:mm a' }}</span>
+            </div>
+            <div class="history-meta">
+              {{ locationLabel(entry.location) }}
+              @if (entry.changedByName) { · by {{ entry.changedByName }} }
+            </div>
+            @if (entry.note) {
+            <p class="history-note">{{ entry.note }}</p>
+            }
+          </div>
+          }
+        </div>
+        }
+
+            <!-- MODAL 2: UPDATE TRACKING STAGE (MEMBER 3 ONLY) -->
+            @if (activeModal() === 'update') {
+              <div class="current-stage-box">
+                <span class="meta-lbl">Current Stage ({{ ord.orderCode }})</span>
+                <strong>{{ stageLabel(ord.currentStage) }}</strong>
+                <span class="sub-loc">{{ locationLabel(ord.currentLocation) }}</span>
+              </div>
+
+              <div class="field-group">
+                <label for="next-stage-select">Next Stage</label>
+                <select
+                  id="next-stage-select"
+                  [ngModel]="updateNextStage()"
+                  (ngModelChange)="updateNextStage.set($event)"
+                >
+                  @for (stage of detail.allowedNextStages; track stage) {
+                    <option [value]="stage">{{ nextStageLabel(stage) }}</option>
+                  }
+                </select>
+              </div>
+
+              <div class="field-group">
+                <label for="stage-note-input">Carpentry / Handover Note (optional)</label>
+                <textarea
+                  id="stage-note-input"
+                  rows="3"
+                  [ngModel]="updateNote()"
+                  (ngModelChange)="updateNote.set($event)"
+                  placeholder="Add timber/framework progress or handover note for Member 4..."
+                ></textarea>
+              </div>
+
+              <div class="modal-actions">
+                <button type="button" class="btn-ghost-sm" (click)="closeModal()">Cancel</button>
+                <button
+                  type="button"
+                  class="btn-primary-sm"
+                  [disabled]="submitting() || !updateNextStage()"
+                  (click)="submitStageUpdate()"
+                >
+                  {{ submitting() ? 'Saving...' : 'Save Update' }}
+                </button>
+              </div>
+            }
+
+        <!-- MODAL 3: OWNER EDIT ORDER -->
+        @if (activeModal() === 'edit') {
+        <div class="field-group">
+          <label for="edit-customer-input">Customer Name</label>
+          <input id="edit-customer-input" type="text" [ngModel]="editCustomerName()"
+            (ngModelChange)="editCustomerName.set($event)" />
+        </div>
+
+        <div class="field-group">
+          <label for="edit-address-input">Delivery Address</label>
+          <textarea id="edit-address-input" rows="2" [ngModel]="editDeliveryAddress()"
+            (ngModelChange)="editDeliveryAddress.set($event)"></textarea>
+        </div>
+
+              <div class="field-group">
+                <label for="edit-price-input">Agreed Price (Rs.)</label>
+                <input
+                  id="edit-price-input"
+                  type="number"
+                  min="1"
+                  [ngModel]="editAgreedPrice()"
+                  (ngModelChange)="editAgreedPrice.set(+$event)"
+                />
+                <small class="field-hint">Total already paid: Rs. {{ ord.totalPaid | number: '1.2-2' }}</small>
+              </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-ghost-sm" (click)="closeModal()">Cancel</button>
+          <button type="button" class="btn-primary-sm" [disabled]="submitting() || !editCustomerName().trim()"
+            (click)="submitOrderEdit()">
+            {{ submitting() ? 'Saving...' : 'Save Order Changes' }}
+          </button>
+        </div>
+        }
+
+            <!-- MODAL 4: OWNER CANCEL ORDER -->
+            @if (activeModal() === 'cancel') {
+              <div class="warning-box">
+                <strong>{{ detail.cancellationPreview.policySummary }}</strong>
+                <div class="policy-sub">
+                  Days elapsed since order date: {{ detail.cancellationPreview.daysElapsed }} day(s)
+                </div>
+              </div>
+
+        <div class="field-group">
+          <label for="cancel-reason-input">Cancellation Reason</label>
+          <textarea id="cancel-reason-input" rows="2" [ngModel]="cancelReason()"
+            (ngModelChange)="cancelReason.set($event)" placeholder="Optional reason for cancellation..."></textarea>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-ghost-sm" (click)="closeModal()">Keep Order</button>
+          <button type="button" class="btn-danger-sm"
+            [disabled]="submitting() || !detail.cancellationPreview.isEligible" (click)="submitOrderCancel()">
+            {{ submitting() ? 'Cancelling...' : 'Confirm Cancellation' }}
+          </button>
+        </div>
+        }
+        }
+      </div>
+    </div>
+  </div>
+  }
+</div>

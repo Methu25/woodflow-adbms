@@ -50,6 +50,8 @@ builder.Services.AddSingleton<SupplierService>();
 builder.Services.AddSingleton<IPosCounterRepository, PosCounterRepository>();
 builder.Services.AddSingleton<CounterReceiptService>();
 builder.Services.AddScoped<IWorkshopCarpentryService, WorkshopCarpentryService>();
+builder.Services.AddSingleton<IOrderTrackingRepository, OrderTrackingRepository>();
+builder.Services.AddScoped<IOrderTrackingService, OrderTrackingService>();
 builder.Services.AddScoped<AccountCookieEvents>();
 builder.Services.AddAntiforgery(options =>
 {

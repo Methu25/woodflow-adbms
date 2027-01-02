@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { ProductionService } from './production.service';
 import { ProductionJob, CreateJobTicketRequest, CraftsmanOption, JobStageHistory } from './production.models';
 import { PRODUCT_DEFAULT_IMAGES } from './production-images';
+import { OrderTrackingDashboardComponent } from './order-tracking-dashboard.component';
 
 export interface MaterialRequirement {
   name: string;
@@ -50,17 +51,18 @@ export interface JobDetailState {
 @Component({
   selector: 'app-production',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, OrderTrackingDashboardComponent],
   templateUrl: './production.component.html',
   styleUrls: ['./production.component.scss']
 })
 export class ProductionComponent implements OnInit {
   private readonly productionService = inject(ProductionService);
 
-  // Tabs matching Figma: 'board' (Screen 01), 'checklist' (Screen 02), 'design' (Screen 03), 'history' (Screen 04)
-  activeTab = signal<'board' | 'checklist' | 'design' | 'history'>('board');
+  // Tabs: 'tracking' (Order & Production Tracking Dashboard) + existing Carpentry tabs ('board', 'checklist', 'design', 'history')
+  activeTab = signal<'tracking' | 'board' | 'checklist' | 'design' | 'history'>('tracking');
 
-  readonly navTabs: { id: 'board' | 'checklist' | 'design' | 'history'; label: string }[] = [
+  readonly navTabs: { id: 'tracking' | 'board' | 'checklist' | 'design' | 'history'; label: string }[] = [
+    { id: 'tracking', label: 'Order & Production Tracking' },
     { id: 'board', label: '01 Workshop Board' },
     { id: 'checklist', label: '02 Timber Framing Checklist' },
     { id: 'design', label: '03 Design Sign-off Ticket' },
@@ -855,7 +857,7 @@ export class ProductionComponent implements OnInit {
     });
   }
 
-  switchTab(tab: 'board' | 'checklist' | 'design' | 'history'): void {
+  switchTab(tab: 'tracking' | 'board' | 'checklist' | 'design' | 'history'): void {
     this.isProductDropdownOpen.set(false);
     this.isApprovalDropdownOpen.set(false);
     this.activeTab.set(tab);

@@ -1,0 +1,279 @@
+<section class="finishing-page">
+  <header class="top-utility-bar">
+    <div class="global-search-box">
+      <svg class="search-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="7" cy="7" r="5.25" stroke="#68839E" stroke-width="1.6" />
+        <path d="M11 11L14.2 14.2" stroke="#68839E" stroke-width="1.6" stroke-linecap="round" />
+      </svg>
+      <input
+        type="search"
+        [ngModel]="searchQuery()"
+        (ngModelChange)="searchQuery.set($event)"
+        placeholder="Search tickets, furniture, timber or customer..."
+        aria-label="Search finishing jobs"
+      />
+    </div>
+
+    <div class="utility-actions">
+      <a routerLink="/production" class="btn-secondary">← Carpentry Board</a>
+      <button type="button" class="btn-primary" (click)="loadBoard()" [disabled]="loading()">
+        {{ loading() ? 'Refreshing…' : 'Refresh Board' }}
+      </button>
+    </div>
+  </header>
+
+  <div class="page-title-row">
+    <div>
+      <h1 class="page-main-heading">Workshop Finishing &amp; Delivery</h1>
+      <p class="page-sub-heading">Stages 3–6 · Cushioning, Spray Polishing, Quality Audit &amp; Doorstep Handover</p>
+    </div>
+    @if (!permissions.has('production.edit')) {
+      <span class="readonly-pill">Read-only access (production.view)</span>
+    }
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <span class="kpi-label">Active Finishing Queue</span>
+      <strong class="kpi-value">{{ kpiSummary().total }}</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Ready from Framing</span>
+      <strong class="kpi-value">{{ kpiSummary().ready }}</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">In Cushioning / Polish</span>
+      <strong class="kpi-value">{{ kpiSummary().inFinishing }}</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Quality Audit</span>
+      <strong class="kpi-value">{{ kpiSummary().qcPending }}</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Delivered (Stage 6)</span>
+      <strong class="kpi-value accent-emerald">{{ kpiSummary().delivered }}</strong>
+    </div>
+  </div>
+
+  @if (errorMsg()) {
+    <div class="notice notice-error" role="alert">
+      <span>{{ errorMsg() }}</span>
+      <button type="button" class="notice-close" (click)="errorMsg.set('')" aria-label="Dismiss error">✕</button>
+    </div>
+  }
+
+  @if (statusMsg()) {
+    <div class="notice notice-success" role="status">
+      <span>{{ statusMsg() }}</span>
+      <button type="button" class="notice-close" (click)="statusMsg.set('')" aria-label="Dismiss status">✕</button>
+    </div>
+  }
+
+  @if (loading() && jobs().length === 0) {
+    <div class="empty-banner">Loading Workshop Finishing &amp; Delivery board…</div>
+  } @else {
+    <div class="kanban-grid">
+      @for (col of columns; track col.stage) {
+        <div class="kanban-column">
+          <div class="column-header">
+            <div>
+              <h2>{{ col.title }}</h2>
+              <p>{{ col.subtitle }}</p>
+            </div>
+            <span class="column-count">{{ jobsInStage(col.stage).length }}</span>
+          </div>
+
+          <div class="column-cards">
+            @for (job of jobsInStage(col.stage); track job.jobId) {
+              <article class="job-card" [class.is-busy]="busyJobId() === job.jobId">
+                <div class="card-top">
+                  <span class="ticket-badge">{{ job.jobTicketNo }}</span>
+                  <div class="badge-group">
+                    <span class="timber-badge">{{ job.timberType }}</span>
+                    @if (job.priority === 'URGENT' || job.priority === 'HIGH') {
+                      <span class="priority-badge" [class.urgent]="job.priority === 'URGENT'">
+                        {{ job.priority }}
+                      </span>
+                    }
+                  </div>
+                </div>
+
+                <h3 class="job-title">{{ job.furnitureType }}</h3>
+                <p class="job-meta">{{ job.customerName }}</p>
+                @if (job.targetDeliveryDate) {
+                  <p class="job-due">Due: {{ job.targetDeliveryDate | date:'mediumDate' }}</p>
+                }
+
+                @if (job.latestNotes) {
+                  <p class="job-notes">{{ job.latestNotes }}</p>
+                }
+
+                @if (job.deliveryId) {
+                  <div class="delivery-chip">
+                    <span>Driver: {{ job.driverName }}</span>
+                    @if (job.scheduledDate) {
+                      <span>· {{ job.scheduledDate | date:'MMM d' }}</span>
+                    }
+                    @if ((job.balanceDue ?? 0) > 0) {
+                      <span>· Bal: LKR {{ job.balanceDue | number:'1.2-2' }}</span>
+                    }
+                  </div>
+                }
+
+                <div class="card-actions">
+                  @if (permissions.has('production.edit')) {
+                    @if (col.nextStage) {
+                      <button
+                        type="button"
+                        class="btn-action btn-blue"
+                        [disabled]="busyJobId() === job.jobId"
+                        (click)="moveNext(job, col.nextStage)">
+                        {{ col.nextLabel }}
+                      </button>
+                    }
+
+                    @if (col.stage === 'QUALITY_INSPECTION') {
+                      @if (!job.deliveryId) {
+                        <button
+                          type="button"
+                          class="btn-action btn-emerald"
+                          [disabled]="busyJobId() === job.jobId"
+                          (click)="openDeliveryModal(job)">
+                          QC Pass &amp; Schedule Delivery
+                        </button>
+                      } @else if (job.deliveryStatus !== 'DELIVERED') {
+                        <button
+                          type="button"
+                          class="btn-action btn-navy"
+                          [disabled]="busyJobId() === job.jobId"
+                          (click)="markDelivered(job)">
+                          Mark Delivered &amp; Balance Paid
+                        </button>
+                      }
+
+                      <div class="rework-row">
+                        <button
+                          type="button"
+                          class="btn-action btn-amber"
+                          [disabled]="busyJobId() === job.jobId"
+                          (click)="qcFail(job, 'CUSHIONING_UPHOLSTERY')">
+                          Fail → Stage 3
+                        </button>
+                        <button
+                          type="button"
+                          class="btn-action btn-red"
+                          [disabled]="busyJobId() === job.jobId"
+                          (click)="qcFail(job, 'SANDING_SPRAY_POLISHING')">
+                          Fail → Stage 4
+                        </button>
+                      </div>
+                    }
+                  }
+
+                  @if (col.stage === 'DELIVERY') {
+                    <span class="completed-pill">Handover Completed</span>
+                  }
+
+                  <button type="button" class="btn-link" (click)="openHistoryModal(job)">
+                    View Stage History
+                  </button>
+                </div>
+              </article>
+            } @empty {
+              <p class="empty-col">No jobs in this stage</p>
+            }
+          </div>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- Delivery Scheduling Modal -->
+  @if (selectedJobForDelivery(); as job) {
+    <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="delivery-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <h3 id="delivery-modal-title">Schedule Delivery — {{ job.jobTicketNo }}</h3>
+            <p>{{ job.furnitureType }} · {{ job.customerName }}</p>
+          </div>
+          <button type="button" class="modal-close" (click)="selectedJobForDelivery.set(null)" aria-label="Close modal">✕</button>
+        </div>
+
+        <form class="modal-form" (ngSubmit)="submitDeliverySchedule()">
+          <label>
+            <span>Customer Address *</span>
+            <input name="customerAddress" [(ngModel)]="deliveryForm.customerAddress" required placeholder="No 45, Pannipitiya Road, Kottawa" />
+          </label>
+          <label>
+            <span>Customer Phone / WhatsApp *</span>
+            <input name="customerPhone" [(ngModel)]="deliveryForm.customerPhone" required placeholder="0771234567" />
+          </label>
+          <div class="form-row">
+            <label>
+              <span>Scheduled Date *</span>
+              <input name="scheduledDate" [(ngModel)]="deliveryForm.scheduledDate" type="date" required />
+            </label>
+            <label>
+              <span>Remaining Balance (LKR) *</span>
+              <input name="balanceDue" [(ngModel)]="deliveryForm.balanceDue" type="number" min="0" step="0.01" required />
+            </label>
+          </div>
+          <div class="form-row">
+            <label>
+              <span>Driver Name *</span>
+              <input name="driverName" [(ngModel)]="deliveryForm.driverName" required placeholder="Kamal Perera" />
+            </label>
+            <label>
+              <span>Lorry Number</span>
+              <input name="lorryNumber" [(ngModel)]="deliveryForm.lorryNumber" placeholder="WP LH-4521" />
+            </label>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn-secondary" (click)="selectedJobForDelivery.set(null)">Cancel</button>
+            <button type="submit" class="btn-emerald-solid" [disabled]="busyJobId() === job.jobId">
+              {{ busyJobId() === job.jobId ? 'Saving…' : 'Save Schedule' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  }
+
+  <!-- Stage History Modal -->
+  @if (selectedHistoryJob(); as job) {
+    <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <div>
+            <h3 id="history-modal-title">Finishing History — {{ job.jobTicketNo }}</h3>
+            <p>{{ job.furnitureType }} · Current: {{ formatStageName(job.currentStage) }}</p>
+          </div>
+          <button type="button" class="modal-close" (click)="selectedHistoryJob.set(null)" aria-label="Close modal">✕</button>
+        </div>
+
+        @if (historyLoading()) {
+          <p class="empty-col">Loading stage history…</p>
+        } @else if (historyEntries().length === 0) {
+          <p class="empty-col">No finishing stage history recorded yet.</p>
+        } @else {
+          <ul class="history-list">
+            @for (entry of historyEntries(); track entry.historyId) {
+              <li class="history-item">
+                <div class="history-top">
+                  <strong>{{ formatStageName(entry.stage) }}</strong>
+                  <span class="status-chip" [class.failed]="entry.status === 'FAILED'">{{ entry.status }}</span>
+                </div>
+                @if (entry.notes) {
+                  <p class="history-note">{{ entry.notes }}</p>
+                }
+                <span class="history-time">{{ entry.loggedAt | date:'medium' }}</span>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+    </div>
+  }
+</section>

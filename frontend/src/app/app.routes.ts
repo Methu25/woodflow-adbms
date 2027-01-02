@@ -59,7 +59,7 @@ export const routes: Routes = [
         path: 'finishing',
         canActivate: [permissionGuard], data: { permission: 'production.view' },
         title: 'Workshop Finishing & Delivery | WoodFlow',
-        loadComponent: () => import('./components/finishing-board/finishing-board.component').then(m => m.FinishingBoardComponent),
+        loadComponent: () => import('./features/finishing/finishing-board/finishing-board.component').then(m => m.FinishingBoardComponent),
       },
       {
         path: 'inventory/add',

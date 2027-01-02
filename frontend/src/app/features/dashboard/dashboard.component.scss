@@ -121,6 +121,10 @@ h1 {
   gap: 16px;
 }
 
+.sales-kpi-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .kpi-card,
 .skeleton-card {
   background: #ffffff;

@@ -107,6 +107,73 @@ public sealed class AnalyticsTests
         Assert.Equal(95000m, decDashboard.CurrentMonthProfit.NetProfit);
     }
 
+    [Fact]
+    public async Task SalesEndpoints_RejectInvalidDateRangesAndParameters()
+    {
+        var controller = new AnalyticsController(new AnalyticsService(new StubAnalyticsRepository(), TimeProvider.System));
+        var from = new DateOnly(2027, 1, 15);
+        var to = new DateOnly(2027, 1, 1);
+
+        Assert.IsType<BadRequestObjectResult>(await controller.GetSalesOverview(from, to, default));
+        Assert.IsType<BadRequestObjectResult>(await controller.GetSalesProducts(from, to, "revenue", 10, default));
+        Assert.IsType<BadRequestObjectResult>(await controller.GetSalesProducts(null, null, "invalid", 10, default));
+        Assert.IsType<BadRequestObjectResult>(await controller.GetSalesCategories(from, to, default));
+        Assert.IsType<BadRequestObjectResult>(await controller.GetSalesTrends("daily", from, to, default));
+        Assert.IsType<BadRequestObjectResult>(await controller.GetSalesTrends("weekly", null, null, default));
+        Assert.IsType<BadRequestObjectResult>(await controller.GetSalesPaymentMethods(from, to, default));
+    }
+
+    [Fact]
+    public async Task GetSalesOverview_ComputesEqualLengthPreviousPeriodAndAverages()
+    {
+        var repo = new StubAnalyticsRepository
+        {
+            PeriodTotalsFactory = (from, _) => from.Day == 11
+                ? new SalesPeriodTotals(150000m, 120000m, 3, 5)
+                : new SalesPeriodTotals(100000m, 80000m, 2, 4)
+        };
+        var service = new AnalyticsService(repo, TimeProvider.System);
+
+        var overview = await service.GetSalesOverviewAsync(
+            new DateOnly(2027, 1, 11),
+            new DateOnly(2027, 1, 20),
+            default);
+
+        Assert.Equal(new DateOnly(2027, 1, 1), overview.PreviousFromDate);
+        Assert.Equal(new DateOnly(2027, 1, 10), overview.PreviousToDate);
+        Assert.Equal(50.00m, overview.NetRetailSalesChangePct);
+        Assert.Equal(50.00m, overview.CashCollectedChangePct);
+        Assert.Equal(50000.00m, overview.AverageTransactionValue);
+        Assert.Equal(50000.00m, overview.PreviousAverageTransactionValue);
+    }
+
+    [Fact]
+    public async Task GetSalesCategories_AndPaymentMethods_ComputeSharePercentagesSafely()
+    {
+        var repo = new StubAnalyticsRepository
+        {
+            CategoryRows =
+            [
+                new SalesCategoryPerformanceDto("Living Room", 2, 150000m, 0m, 150000m, 0m, 2),
+                new SalesCategoryPerformanceDto("Bedroom", 1, 50000m, 0m, 50000m, 0m, 1),
+            ],
+            PaymentMethodRows =
+            [
+                new SalesPaymentMethodDto("CASH", 100000m, 20000m, 80000m, 0m, 2),
+                new SalesPaymentMethodDto("CARD", 120000m, 0m, 120000m, 0m, 1),
+            ]
+        };
+        var service = new AnalyticsService(repo, TimeProvider.System);
+
+        var cats = await service.GetSalesCategoriesAsync(null, null, default);
+        var methods = await service.GetSalesPaymentMethodsAsync(null, null, default);
+
+        Assert.Equal(75.00m, cats[0].RevenueSharePct);
+        Assert.Equal(25.00m, cats[1].RevenueSharePct);
+        Assert.Equal(40.00m, methods[0].SharePct);
+        Assert.Equal(60.00m, methods[1].SharePct);
+    }
+
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
@@ -116,6 +183,9 @@ public sealed class AnalyticsTests
     {
         public int RefreshCount { get; private set; }
         public IReadOnlyList<MonthlyProfitSummaryDto> ProfitRows { get; init; } = [];
+        public Func<DateOnly, DateOnly, SalesPeriodTotals>? PeriodTotalsFactory { get; init; }
+        public IReadOnlyList<SalesCategoryPerformanceDto> CategoryRows { get; init; } = [];
+        public IReadOnlyList<SalesPaymentMethodDto> PaymentMethodRows { get; init; } = [];
 
         public Task<IReadOnlyList<DailyCashSummaryDto>> GetDailyCashAsync(DateOnly? from, DateOnly? to, int limit, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<DailyCashSummaryDto>>([]);
@@ -143,5 +213,20 @@ public sealed class AnalyticsTests
             RefreshCount++;
             return Task.CompletedTask;
         }
+
+        public Task<SalesPeriodTotals> GetSalesPeriodTotalsAsync(DateOnly from, DateOnly to, CancellationToken ct) =>
+            Task.FromResult(PeriodTotalsFactory?.Invoke(from, to) ?? new SalesPeriodTotals(0m, 0m, 0, 0));
+
+        public Task<IReadOnlyList<SalesProductPerformanceDto>> GetSalesProductsAsync(DateOnly from, DateOnly to, string sortBy, int limit, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<SalesProductPerformanceDto>>([]);
+
+        public Task<IReadOnlyList<SalesCategoryPerformanceDto>> GetSalesCategoriesAsync(DateOnly from, DateOnly to, CancellationToken ct) =>
+            Task.FromResult(CategoryRows);
+
+        public Task<IReadOnlyList<SalesTrendPointDto>> GetSalesTrendsAsync(DateOnly from, DateOnly to, string granularity, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<SalesTrendPointDto>>([]);
+
+        public Task<IReadOnlyList<SalesPaymentMethodDto>> GetSalesPaymentMethodsAsync(DateOnly from, DateOnly to, CancellationToken ct) =>
+            Task.FromResult(PaymentMethodRows);
     }
 }

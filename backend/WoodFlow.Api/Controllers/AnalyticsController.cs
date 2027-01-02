@@ -83,6 +83,75 @@ public sealed class AnalyticsController(AnalyticsService service) : ControllerBa
     public async Task<IActionResult> Refresh(CancellationToken ct = default) =>
         Ok(await service.RefreshMaterializedViewsAsync(ct));
 
+    [HttpGet("sales/overview")]
+    public async Task<IActionResult> GetSalesOverview(
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        CancellationToken ct = default)
+    {
+        if (from.HasValue && to.HasValue && from > to)
+            return BadRequest(new { message = "Invalid date range: 'from' must be on or before 'to'." });
+
+        return Ok(await service.GetSalesOverviewAsync(from, to, ct));
+    }
+
+    [HttpGet("sales/products")]
+    public async Task<IActionResult> GetSalesProducts(
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] string sortBy = "revenue",
+        [FromQuery] int limit = 10,
+        CancellationToken ct = default)
+    {
+        if (from.HasValue && to.HasValue && from > to)
+            return BadRequest(new { message = "Invalid date range: 'from' must be on or before 'to'." });
+        if (!string.Equals(sortBy, "revenue", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(sortBy, "quantity", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { message = "Invalid sortBy: expected 'revenue' or 'quantity'." });
+
+        return Ok(await service.GetSalesProductsAsync(from, to, sortBy, limit, ct));
+    }
+
+    [HttpGet("sales/categories")]
+    public async Task<IActionResult> GetSalesCategories(
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        CancellationToken ct = default)
+    {
+        if (from.HasValue && to.HasValue && from > to)
+            return BadRequest(new { message = "Invalid date range: 'from' must be on or before 'to'." });
+
+        return Ok(await service.GetSalesCategoriesAsync(from, to, ct));
+    }
+
+    [HttpGet("sales/trends")]
+    public async Task<IActionResult> GetSalesTrends(
+        [FromQuery] string granularity = "daily",
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        CancellationToken ct = default)
+    {
+        if (from.HasValue && to.HasValue && from > to)
+            return BadRequest(new { message = "Invalid date range: 'from' must be on or before 'to'." });
+        if (!string.Equals(granularity, "daily", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(granularity, "monthly", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { message = "Invalid granularity: expected 'daily' or 'monthly'." });
+
+        return Ok(await service.GetSalesTrendsAsync(from, to, granularity, ct));
+    }
+
+    [HttpGet("sales/payment-methods")]
+    public async Task<IActionResult> GetSalesPaymentMethods(
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        CancellationToken ct = default)
+    {
+        if (from.HasValue && to.HasValue && from > to)
+            return BadRequest(new { message = "Invalid date range: 'from' must be on or before 'to'." });
+
+        return Ok(await service.GetSalesPaymentMethodsAsync(from, to, ct));
+    }
+
     private static bool ValidateMonthRange(string? fromMonth, string? toMonth, out string? error)
     {
         if (!AnalyticsService.IsValidMonth(fromMonth) || !AnalyticsService.IsValidMonth(toMonth))

@@ -12,14 +12,28 @@
       </div>
 
       <div class="header-controls">
-        <div class="range-pills" role="group" aria-label="Trend window">
-          <button type="button" [class.active]="monthsWindow() === 3" (click)="onMonthsChange(3)">3M</button>
-          <button type="button" [class.active]="monthsWindow() === 6" (click)="onMonthsChange(6)">6M</button>
-          <button type="button" [class.active]="monthsWindow() === 12" (click)="onMonthsChange(12)">12M</button>
+        <div class="range-pills" role="tablist" aria-label="Analytics section">
+          <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'executive'" [class.active]="activeTab() === 'executive'" (click)="switchTab('executive')">
+            Executive Overview
+          </button>
+          <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'sales'" [class.active]="activeTab() === 'sales'" (click)="switchTab('sales')">
+            Sales Performance
+          </button>
         </div>
-        <button type="button" class="refresh-btn" (click)="loadAll(true)" [disabled]="loading()">
-          {{ loading() ? 'Refreshing…' : 'Refresh Data' }}
-        </button>
+        @if (activeTab() === 'executive') {
+          <div class="range-pills" role="group" aria-label="Trend window">
+            <button type="button" [class.active]="monthsWindow() === 3" (click)="onMonthsChange(3)">3M</button>
+            <button type="button" [class.active]="monthsWindow() === 6" (click)="onMonthsChange(6)">6M</button>
+            <button type="button" [class.active]="monthsWindow() === 12" (click)="onMonthsChange(12)">12M</button>
+          </div>
+          <button type="button" class="refresh-btn" (click)="loadAll(true)" [disabled]="loading()">
+            {{ loading() ? 'Refreshing…' : 'Refresh Data' }}
+          </button>
+        } @else {
+          <button type="button" class="refresh-btn" (click)="loadSales()" [disabled]="salesLoading()">
+            {{ salesLoading() ? 'Loading…' : 'Reload Sales' }}
+          </button>
+        }
       </div>
     </header>
 
@@ -30,6 +44,7 @@
       </div>
     }
 
+    @if (activeTab() === 'executive') {
     @if (loading() && !dashboard()) {
       <div class="loading-grid" aria-busy="true">
         <div class="skeleton-card"></div>
@@ -259,6 +274,211 @@
           }
         </section>
       </div>
+    }
+    }
+
+    @if (activeTab() === 'sales') {
+      <section class="panel" aria-label="Sales performance filters">
+        <div class="panel-head">
+          <div>
+            <h2>Retail Sales Performance Filters</h2>
+            @if (salesOverview(); as ov) {
+              <p class="panel-sub">
+                Period: <strong>{{ ov.fromDate }}</strong> to <strong>{{ ov.toDate }}</strong>
+                (vs. {{ ov.previousFromDate }} to {{ ov.previousToDate }})
+              </p>
+            }
+          </div>
+          <div class="filter-row">
+            <input type="date" aria-label="Sales from date" [ngModel]="salesFrom()" (ngModelChange)="salesFrom.set($event)" />
+            <input type="date" aria-label="Sales to date" [ngModel]="salesTo()" (ngModelChange)="salesTo.set($event)" />
+            <button type="button" (click)="loadSales()">Apply</button>
+            @if (salesFrom() || salesTo()) {
+              <button type="button" class="ghost" (click)="clearSalesFilter()">Reset</button>
+            }
+          </div>
+        </div>
+      </section>
+
+      @if (salesOverview(); as ov) {
+        <div class="kpi-grid sales-kpi-grid">
+          <article class="kpi-card">
+            <p class="kpi-label">Net Retail Sales (Invoiced)</p>
+            <p class="kpi-value">{{ formatLkr(ov.totalNetRetailSales) }}</p>
+            <p class="kpi-meta">
+              Prev: {{ formatLkr(ov.previousNetRetailSales) }} ·
+              <span [class.negative]="ov.netRetailSalesChangePct < 0">
+                {{ ov.netRetailSalesChangePct >= 0 ? '+' : '' }}{{ ov.netRetailSalesChangePct }}%
+              </span>
+            </p>
+          </article>
+
+          <article class="kpi-card">
+            <p class="kpi-label">Actual Cash Collected (Retail)</p>
+            <p class="kpi-value">{{ formatLkr(ov.totalCashCollected) }}</p>
+            <p class="kpi-meta">
+              Prev: {{ formatLkr(ov.previousCashCollected) }} ·
+              <span [class.negative]="ov.cashCollectedChangePct < 0">
+                {{ ov.cashCollectedChangePct >= 0 ? '+' : '' }}{{ ov.cashCollectedChangePct }}%
+              </span>
+            </p>
+          </article>
+
+          <article class="kpi-card">
+            <p class="kpi-label">Valid Invoices &amp; Units</p>
+            <p class="kpi-value">{{ ov.validInvoiceCount }} invoices</p>
+            <p class="kpi-meta">
+              Units sold: <strong>{{ ov.totalUnitsSold }}</strong> (Prev: {{ ov.previousValidInvoiceCount }} inv / {{ ov.previousUnitsSold }} units)
+            </p>
+          </article>
+
+          <article class="kpi-card">
+            <p class="kpi-label">Average Transaction Value</p>
+            <p class="kpi-value">{{ formatLkr(ov.averageTransactionValue) }}</p>
+            <p class="kpi-meta">
+              Previous period: {{ formatLkr(ov.previousAverageTransactionValue) }}
+            </p>
+          </article>
+        </div>
+
+        <div class="charts-grid">
+          <section class="panel" aria-labelledby="sales-trend-title">
+            <div class="panel-head">
+              <div>
+                <h2 id="sales-trend-title">Retail Sales vs. Cash Collected</h2>
+                <p class="panel-sub">Contracted net sales separated from actual collections</p>
+              </div>
+              <div class="range-pills">
+                <button type="button" [class.active]="salesGranularity() === 'daily'" (click)="onSalesGranularityChange('daily')">Daily</button>
+                <button type="button" [class.active]="salesGranularity() === 'monthly'" (click)="onSalesGranularityChange('monthly')">Monthly</button>
+              </div>
+            </div>
+
+            @if (salesTrends().length === 0) {
+              <p class="empty-state">No retail sales transactions recorded in this date range.</p>
+            } @else {
+              <div class="legend">
+                <span><i class="dot rev"></i>Net Retail Sales</span>
+                <span><i class="dot exp"></i>Cash Collected</span>
+              </div>
+              <div class="bar-chart">
+                @for (pt of salesTrends(); track pt.periodLabel) {
+                  <div class="bar-group">
+                    <div class="bars">
+                      <div class="bar rev" [style.height.%]="salesBarHeightPct(pt.netRetailSales)" [title]="'Net Sales: ' + formatLkr(pt.netRetailSales)"></div>
+                      <div class="bar exp" [style.height.%]="salesBarHeightPct(pt.cashCollectedTotal)" [title]="'Collected: ' + formatLkr(pt.cashCollectedTotal)"></div>
+                    </div>
+                    <span class="bar-label">{{ pt.periodLabel }}</span>
+                    <span class="bar-net">{{ pt.unitsSold }} units</span>
+                  </div>
+                }
+              </div>
+            }
+          </section>
+
+          <section class="panel" aria-labelledby="cat-pay-title">
+            <div class="panel-head">
+              <div>
+                <h2 id="cat-pay-title">Category &amp; Payment Method Mix</h2>
+                <p class="panel-sub">Proportional net revenue by category and actual retail collections</p>
+              </div>
+            </div>
+
+            @if (salesCategories().length === 0) {
+              <p class="empty-state">No category sales in this date range.</p>
+            } @else {
+              <div class="stage-list">
+                @for (c of salesCategories(); track c.category) {
+                  <div class="stage-row">
+                    <div class="stage-meta">
+                      <span>{{ c.category }} ({{ c.unitsSold }} units)</span>
+                      <strong>{{ formatLkr(c.netRevenue) }} ({{ c.revenueSharePct }}%)</strong>
+                    </div>
+                    <div class="stage-track">
+                      <div class="stage-fill" [style.width.%]="c.revenueSharePct" style="background: #075b91"></div>
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+
+            @if (salesPaymentMethods().length > 0) {
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Method</th>
+                      <th class="num">Txns</th>
+                      <th class="num">Gross (LKR)</th>
+                      <th class="num">Refunds</th>
+                      <th class="num">Net (LKR)</th>
+                      <th class="num">Share</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (pm of salesPaymentMethods(); track pm.paymentMethod) {
+                      <tr>
+                        <td><span class="pill">{{ pm.paymentMethod }}</span></td>
+                        <td class="num">{{ pm.transactionCount }}</td>
+                        <td class="num">{{ pm.grossCollected | number:'1.2-2' }}</td>
+                        <td class="num negative">{{ pm.refundsAmount | number:'1.2-2' }}</td>
+                        <td class="num"><strong>{{ pm.netCollected | number:'1.2-2' }}</strong></td>
+                        <td class="num">{{ pm.sharePct }}%</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </section>
+        </div>
+
+        <section class="panel" aria-labelledby="top-products-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="top-products-title">Product Sales Breakdown</h2>
+              <p class="panel-sub">Net revenue includes proportional invoice-level discount allocation; refunded items excluded</p>
+            </div>
+            <div class="range-pills">
+              <button type="button" [class.active]="salesSortBy() === 'revenue'" (click)="onSalesSortChange('revenue')">By Revenue</button>
+              <button type="button" [class.active]="salesSortBy() === 'quantity'" (click)="onSalesSortChange('quantity')">By Units</button>
+            </div>
+          </div>
+
+          @if (salesProducts().length === 0) {
+            <p class="empty-state">No product sales found in this period.</p>
+          } @else {
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>SKU</th>
+                    <th>Product</th>
+                    <th>Category</th>
+                    <th class="num">Units</th>
+                    <th class="num">Gross (LKR)</th>
+                    <th class="num">Discount</th>
+                    <th class="num">Net Revenue (LKR)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (p of salesProducts(); track p.productId) {
+                    <tr>
+                      <td><span class="pill">{{ p.skuCode }}</span></td>
+                      <td><strong>{{ p.itemName }}</strong></td>
+                      <td>{{ p.category }}</td>
+                      <td class="num">{{ p.unitsSold }}</td>
+                      <td class="num">{{ p.grossRevenue | number:'1.2-2' }}</td>
+                      <td class="num">{{ p.discountAllocated | number:'1.2-2' }}</td>
+                      <td class="num"><strong>{{ p.netRevenue | number:'1.2-2' }}</strong></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </section>
+      }
     }
   </section>
 } @else {

@@ -82,6 +82,68 @@ export interface ExecutiveDashboard {
   topOutstandingCustomers: CustomerOutstandingBalance[];
 }
 
+export interface SalesOverview {
+  fromDate: string;
+  toDate: string;
+  previousFromDate: string;
+  previousToDate: string;
+  totalNetRetailSales: number;
+  previousNetRetailSales: number;
+  netRetailSalesChangePct: number;
+  totalCashCollected: number;
+  previousCashCollected: number;
+  cashCollectedChangePct: number;
+  validInvoiceCount: number;
+  previousValidInvoiceCount: number;
+  totalUnitsSold: number;
+  previousUnitsSold: number;
+  averageTransactionValue: number;
+  previousAverageTransactionValue: number;
+}
+
+export interface SalesProductPerformance {
+  productId: number;
+  skuCode: string;
+  itemName: string;
+  category: string;
+  unitsSold: number;
+  grossRevenue: number;
+  discountAllocated: number;
+  netRevenue: number;
+  invoiceCount: number;
+}
+
+export interface SalesCategoryPerformance {
+  category: string;
+  unitsSold: number;
+  grossRevenue: number;
+  discountAllocated: number;
+  netRevenue: number;
+  revenueSharePct: number;
+  invoiceCount: number;
+}
+
+export interface SalesTrendPoint {
+  periodLabel: string;
+  validInvoiceCount: number;
+  refundedInvoiceCount: number;
+  voidedInvoiceCount: number;
+  unitsSold: number;
+  grossSales: number;
+  discountsGranted: number;
+  netRetailSales: number;
+  cashCollectedTotal: number;
+}
+
+export interface SalesPaymentMethod {
+  paymentMethod: string;
+  grossCollected: number;
+  refundsAmount: number;
+  netCollected: number;
+  sharePct: number;
+  transactionCount: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AnalyticsService {
   private readonly http = inject(HttpClient);
@@ -107,5 +169,40 @@ export class AnalyticsService {
     let params = new HttpParams().set('limit', limit);
     if (search?.trim()) params = params.set('search', search.trim());
     return this.http.get<CustomerOutstandingResponse>(`${this.api}/analytics/customer-outstanding`, { params });
+  }
+
+  getSalesOverview(from?: string, to?: string): Observable<SalesOverview> {
+    let params = new HttpParams();
+    if (from) params = params.set('from', from);
+    if (to) params = params.set('to', to);
+    return this.http.get<SalesOverview>(`${this.api}/analytics/sales/overview`, { params });
+  }
+
+  getSalesProducts(from?: string, to?: string, sortBy: 'revenue' | 'quantity' = 'revenue', limit = 10): Observable<SalesProductPerformance[]> {
+    let params = new HttpParams().set('sortBy', sortBy).set('limit', limit);
+    if (from) params = params.set('from', from);
+    if (to) params = params.set('to', to);
+    return this.http.get<SalesProductPerformance[]>(`${this.api}/analytics/sales/products`, { params });
+  }
+
+  getSalesCategories(from?: string, to?: string): Observable<SalesCategoryPerformance[]> {
+    let params = new HttpParams();
+    if (from) params = params.set('from', from);
+    if (to) params = params.set('to', to);
+    return this.http.get<SalesCategoryPerformance[]>(`${this.api}/analytics/sales/categories`, { params });
+  }
+
+  getSalesTrends(granularity: 'daily' | 'monthly' = 'daily', from?: string, to?: string): Observable<SalesTrendPoint[]> {
+    let params = new HttpParams().set('granularity', granularity);
+    if (from) params = params.set('from', from);
+    if (to) params = params.set('to', to);
+    return this.http.get<SalesTrendPoint[]>(`${this.api}/analytics/sales/trends`, { params });
+  }
+
+  getSalesPaymentMethods(from?: string, to?: string): Observable<SalesPaymentMethod[]> {
+    let params = new HttpParams();
+    if (from) params = params.set('from', from);
+    if (to) params = params.set('to', to);
+    return this.http.get<SalesPaymentMethod[]>(`${this.api}/analytics/sales/payment-methods`, { params });
   }
 }

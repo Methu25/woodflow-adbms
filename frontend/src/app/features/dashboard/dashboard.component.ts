@@ -9,6 +9,11 @@ import {
   DailyCashSummary,
   ExecutiveDashboard,
   MonthlyProfitSummary,
+  SalesCategoryPerformance,
+  SalesOverview,
+  SalesPaymentMethod,
+  SalesProductPerformance,
+  SalesTrendPoint,
 } from './analytics.service';
 
 interface WorkshopStageBar {
@@ -32,6 +37,7 @@ export class DashboardComponent implements OnInit {
   readonly user = this.auth.user;
   readonly isOwner = computed(() => this.auth.user()?.role === 'OWNER');
 
+  readonly activeTab = signal<'executive' | 'sales'>('executive');
   readonly loading = signal<boolean>(false);
   readonly error = signal<string | null>(null);
   readonly monthsWindow = signal<number>(6);
@@ -44,6 +50,26 @@ export class DashboardComponent implements OnInit {
   readonly outstandingCustomers = signal<CustomerOutstandingBalance[]>([]);
   readonly totalOutstanding = signal<number>(0);
   readonly outstandingCount = signal<number>(0);
+
+  readonly salesLoading = signal<boolean>(false);
+  readonly salesFrom = signal<string>('');
+  readonly salesTo = signal<string>('');
+  readonly salesGranularity = signal<'daily' | 'monthly'>('daily');
+  readonly salesSortBy = signal<'revenue' | 'quantity'>('revenue');
+  readonly salesOverview = signal<SalesOverview | null>(null);
+  readonly salesProducts = signal<SalesProductPerformance[]>([]);
+  readonly salesCategories = signal<SalesCategoryPerformance[]>([]);
+  readonly salesTrends = signal<SalesTrendPoint[]>([]);
+  readonly salesPaymentMethods = signal<SalesPaymentMethod[]>([]);
+
+  readonly maxSalesTrendValue = computed<number>(() => {
+    const rows = this.salesTrends();
+    if (!rows.length) return 1;
+    return Math.max(
+      ...rows.flatMap((r) => [Math.abs(r.netRetailSales), Math.abs(r.cashCollectedTotal)]),
+      1,
+    );
+  });
 
   readonly chronologicalTrends = computed<MonthlyProfitSummary[]>(() => {
     const items = this.dashboard()?.monthlyTrends ?? [];
@@ -85,7 +111,74 @@ export class DashboardComponent implements OnInit {
   ngOnInit(): void {
     if (this.isOwner()) {
       this.loadAll(false);
+      this.loadSales();
     }
+  }
+
+  switchTab(tab: 'executive' | 'sales'): void {
+    this.activeTab.set(tab);
+    if (tab === 'sales' && !this.salesOverview() && !this.salesLoading()) {
+      this.loadSales();
+    }
+  }
+
+  loadSales(): void {
+    if (!this.isOwner()) return;
+    if (this.salesFrom() && this.salesTo() && this.salesFrom() > this.salesTo()) {
+      this.error.set('Sales start date must be on or before end date.');
+      return;
+    }
+
+    this.salesLoading.set(true);
+    this.error.set(null);
+
+    const from = this.salesFrom() || undefined;
+    const to = this.salesTo() || undefined;
+
+    forkJoin({
+      overview: this.analytics.getSalesOverview(from, to),
+      products: this.analytics.getSalesProducts(from, to, this.salesSortBy(), 10),
+      categories: this.analytics.getSalesCategories(from, to),
+      trends: this.analytics.getSalesTrends(this.salesGranularity(), from, to),
+      payments: this.analytics.getSalesPaymentMethods(from, to),
+    })
+      .pipe(
+        catchError((err) => {
+          this.error.set(err?.error?.message ?? 'Unable to load sales performance analytics.');
+          return of(null);
+        }),
+        finalize(() => this.salesLoading.set(false)),
+      )
+      .subscribe((res) => {
+        if (!res) return;
+        this.salesOverview.set(res.overview);
+        this.salesProducts.set(res.products);
+        this.salesCategories.set(res.categories);
+        this.salesTrends.set(res.trends);
+        this.salesPaymentMethods.set(res.payments);
+      });
+  }
+
+  onSalesGranularityChange(granularity: 'daily' | 'monthly'): void {
+    this.salesGranularity.set(granularity);
+    this.loadSales();
+  }
+
+  onSalesSortChange(sortBy: 'revenue' | 'quantity'): void {
+    this.salesSortBy.set(sortBy);
+    this.loadSales();
+  }
+
+  clearSalesFilter(): void {
+    this.salesFrom.set('');
+    this.salesTo.set('');
+    this.loadSales();
+  }
+
+  salesBarHeightPct(value: number): number {
+    if (!value) return 0;
+    const max = this.maxSalesTrendValue();
+    return Math.min(100, Math.max(4, Math.round((Math.abs(value) / max) * 100)));
   }
 
   loadAll(forceRefresh = false): void {

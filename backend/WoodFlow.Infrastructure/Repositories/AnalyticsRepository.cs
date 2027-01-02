@@ -255,6 +255,199 @@ public sealed class AnalyticsRepository(Database database) : IAnalyticsRepositor
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    public async Task<SalesPeriodTotals> GetSalesPeriodTotalsAsync(DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        await using var conn = await database.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("""
+            SELECT COALESCE(SUM(net_retail_sales), 0.00),
+                   COALESCE(SUM(cash_collected_total), 0.00),
+                   COALESCE(SUM(valid_invoice_count), 0)::bigint,
+                   COALESCE(SUM(units_sold), 0)::bigint
+            FROM public.vw_sales_daily_trends
+            WHERE sale_date >= @from AND sale_date <= @to
+            """, conn);
+        cmd.Parameters.AddWithValue("from", NpgsqlDbType.Date, from);
+        cmd.Parameters.AddWithValue("to", NpgsqlDbType.Date, to);
+
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        if (await r.ReadAsync(ct))
+            return new SalesPeriodTotals(r.GetDecimal(0), r.GetDecimal(1), r.GetInt64(2), r.GetInt64(3));
+
+        return new SalesPeriodTotals(0m, 0m, 0, 0);
+    }
+
+    public async Task<IReadOnlyList<SalesProductPerformanceDto>> GetSalesProductsAsync(
+        DateOnly from, DateOnly to, string sortBy, int limit, CancellationToken ct)
+    {
+        await using var conn = await database.OpenAsync(ct);
+        var orderClause = sortBy == "quantity"
+            ? "SUM(units_sold) DESC, SUM(net_revenue) DESC, product_id ASC"
+            : "SUM(net_revenue) DESC, SUM(units_sold) DESC, product_id ASC";
+
+        await using var cmd = new NpgsqlCommand($"""
+            SELECT product_id, sku_code, item_name, category,
+                   SUM(units_sold)::bigint,
+                   COALESCE(SUM(gross_revenue), 0.00),
+                   COALESCE(SUM(discount_allocated), 0.00),
+                   COALESCE(SUM(net_revenue), 0.00),
+                   SUM(invoice_count)::bigint
+            FROM public.vw_sales_product_performance
+            WHERE sale_date >= @from AND sale_date <= @to
+            GROUP BY product_id, sku_code, item_name, category
+            ORDER BY {orderClause}
+            LIMIT @limit
+            """, conn);
+        cmd.Parameters.AddWithValue("from", NpgsqlDbType.Date, from);
+        cmd.Parameters.AddWithValue("to", NpgsqlDbType.Date, to);
+        cmd.Parameters.AddWithValue("limit", limit);
+
+        List<SalesProductPerformanceDto> rows = [];
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            rows.Add(new SalesProductPerformanceDto(
+                r.GetInt32(0),
+                r.GetString(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetInt64(4),
+                r.GetDecimal(5),
+                r.GetDecimal(6),
+                r.GetDecimal(7),
+                r.GetInt64(8)
+            ));
+        }
+        return rows;
+    }
+
+    public async Task<IReadOnlyList<SalesCategoryPerformanceDto>> GetSalesCategoriesAsync(
+        DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        await using var conn = await database.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("""
+            SELECT category,
+                   SUM(units_sold)::bigint,
+                   COALESCE(SUM(gross_revenue), 0.00),
+                   COALESCE(SUM(discount_allocated), 0.00),
+                   COALESCE(SUM(net_revenue), 0.00),
+                   SUM(invoice_count)::bigint
+            FROM public.vw_sales_category_performance
+            WHERE sale_date >= @from AND sale_date <= @to
+            GROUP BY category
+            ORDER BY SUM(net_revenue) DESC, SUM(units_sold) DESC, category ASC
+            """, conn);
+        cmd.Parameters.AddWithValue("from", NpgsqlDbType.Date, from);
+        cmd.Parameters.AddWithValue("to", NpgsqlDbType.Date, to);
+
+        List<SalesCategoryPerformanceDto> rows = [];
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            rows.Add(new SalesCategoryPerformanceDto(
+                r.GetString(0),
+                r.GetInt64(1),
+                r.GetDecimal(2),
+                r.GetDecimal(3),
+                r.GetDecimal(4),
+                0m,
+                r.GetInt64(5)
+            ));
+        }
+        return rows;
+    }
+
+    public async Task<IReadOnlyList<SalesTrendPointDto>> GetSalesTrendsAsync(
+        DateOnly from, DateOnly to, string granularity, CancellationToken ct)
+    {
+        await using var conn = await database.OpenAsync(ct);
+        var sql = granularity == "monthly"
+            ? """
+              SELECT TO_CHAR(sale_date, 'YYYY-MM') AS period_label,
+                     SUM(valid_invoice_count)::bigint,
+                     SUM(refunded_invoice_count)::bigint,
+                     SUM(voided_invoice_count)::bigint,
+                     SUM(units_sold)::bigint,
+                     COALESCE(SUM(gross_sales), 0.00),
+                     COALESCE(SUM(discounts_granted), 0.00),
+                     COALESCE(SUM(net_retail_sales), 0.00),
+                     COALESCE(SUM(cash_collected_total), 0.00)
+              FROM public.vw_sales_daily_trends
+              WHERE sale_date >= @from AND sale_date <= @to
+              GROUP BY TO_CHAR(sale_date, 'YYYY-MM')
+              ORDER BY period_label ASC
+              """
+            : """
+              SELECT TO_CHAR(sale_date, 'YYYY-MM-DD') AS period_label,
+                     valid_invoice_count,
+                     refunded_invoice_count,
+                     voided_invoice_count,
+                     units_sold,
+                     gross_sales,
+                     discounts_granted,
+                     net_retail_sales,
+                     cash_collected_total
+              FROM public.vw_sales_daily_trends
+              WHERE sale_date >= @from AND sale_date <= @to
+              ORDER BY sale_date ASC
+              """;
+
+        await using var cmd = new NpgsqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("from", NpgsqlDbType.Date, from);
+        cmd.Parameters.AddWithValue("to", NpgsqlDbType.Date, to);
+
+        List<SalesTrendPointDto> rows = [];
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            rows.Add(new SalesTrendPointDto(
+                r.GetString(0),
+                r.GetInt64(1),
+                r.GetInt64(2),
+                r.GetInt64(3),
+                r.GetInt64(4),
+                r.GetDecimal(5),
+                r.GetDecimal(6),
+                r.GetDecimal(7),
+                r.GetDecimal(8)
+            ));
+        }
+        return rows;
+    }
+
+    public async Task<IReadOnlyList<SalesPaymentMethodDto>> GetSalesPaymentMethodsAsync(
+        DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        await using var conn = await database.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("""
+            SELECT payment_method,
+                   COALESCE(SUM(gross_collected), 0.00),
+                   COALESCE(SUM(refunds_amount), 0.00),
+                   COALESCE(SUM(net_collected), 0.00),
+                   SUM(transaction_count)::bigint
+            FROM public.vw_sales_payment_method_summary
+            WHERE payment_date >= @from AND payment_date <= @to
+            GROUP BY payment_method
+            ORDER BY SUM(net_collected) DESC, payment_method ASC
+            """, conn);
+        cmd.Parameters.AddWithValue("from", NpgsqlDbType.Date, from);
+        cmd.Parameters.AddWithValue("to", NpgsqlDbType.Date, to);
+
+        List<SalesPaymentMethodDto> rows = [];
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            rows.Add(new SalesPaymentMethodDto(
+                r.GetString(0),
+                r.GetDecimal(1),
+                r.GetDecimal(2),
+                r.GetDecimal(3),
+                0m,
+                r.GetInt64(4)
+            ));
+        }
+        return rows;
+    }
+
     private static DailyCashSummaryDto ReadDailyCash(NpgsqlDataReader r) => new(
         DateOnly.FromDateTime(r.GetDateTime(0)),
         r.GetDecimal(1),

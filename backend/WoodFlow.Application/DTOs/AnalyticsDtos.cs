@@ -79,6 +79,75 @@ public sealed record AnalyticsRefreshResponseDto(
     DateTimeOffset RefreshedAtUtc
 );
 
+public sealed record SalesPeriodTotals(
+    decimal NetRetailSales,
+    decimal CashCollected,
+    long ValidInvoiceCount,
+    long TotalUnitsSold
+);
+
+public sealed record SalesOverviewDto(
+    DateOnly FromDate,
+    DateOnly ToDate,
+    DateOnly PreviousFromDate,
+    DateOnly PreviousToDate,
+    decimal TotalNetRetailSales,
+    decimal PreviousNetRetailSales,
+    decimal NetRetailSalesChangePct,
+    decimal TotalCashCollected,
+    decimal PreviousCashCollected,
+    decimal CashCollectedChangePct,
+    long ValidInvoiceCount,
+    long PreviousValidInvoiceCount,
+    long TotalUnitsSold,
+    long PreviousUnitsSold,
+    decimal AverageTransactionValue,
+    decimal PreviousAverageTransactionValue
+);
+
+public sealed record SalesProductPerformanceDto(
+    int ProductId,
+    string SkuCode,
+    string ItemName,
+    string Category,
+    long UnitsSold,
+    decimal GrossRevenue,
+    decimal DiscountAllocated,
+    decimal NetRevenue,
+    long InvoiceCount
+);
+
+public sealed record SalesCategoryPerformanceDto(
+    string Category,
+    long UnitsSold,
+    decimal GrossRevenue,
+    decimal DiscountAllocated,
+    decimal NetRevenue,
+    decimal RevenueSharePct,
+    long InvoiceCount
+);
+
+public sealed record SalesTrendPointDto(
+    string PeriodLabel,
+    long ValidInvoiceCount,
+    long RefundedInvoiceCount,
+    long VoidedInvoiceCount,
+    long UnitsSold,
+    decimal GrossSales,
+    decimal DiscountsGranted,
+    decimal NetRetailSales,
+    decimal CashCollectedTotal
+);
+
+public sealed record SalesPaymentMethodDto(
+    string PaymentMethod,
+    decimal GrossCollected,
+    decimal RefundsAmount,
+    decimal NetCollected,
+    decimal SharePct,
+    long TransactionCount
+);
+
 public sealed record WorkshopProgressSummaryDto(
     long TotalJobs,
     long CompletedJobs,

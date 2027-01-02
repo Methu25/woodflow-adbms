@@ -283,6 +283,26 @@ export class InvoiceHistoryComponent {
     window.print();
   }
 
+  downloadReceiptPdf(inv: PosInvoice): void {
+    this.errorMessage.set('');
+    this.posService
+      .downloadInvoiceReceiptPdf(inv.invoiceId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: blob => {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${inv.invoiceNumber}-receipt.pdf`;
+          a.click();
+          URL.revokeObjectURL(url);
+        },
+        error: err => {
+          this.errorMessage.set(err?.error?.message || 'Unable to download receipt PDF.');
+        },
+      });
+  }
+
   statusBadgeClass(status: string): string {
     switch (status) {
       case 'PENDING':

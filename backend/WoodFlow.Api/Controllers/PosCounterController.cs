@@ -121,6 +121,16 @@ public sealed class PosCounterController(
             ? Ok(invoice)
             : NotFound(new { message = "Counter invoice not found." });
 
+    [Authorize(Policy = "sales.view")]
+    [HttpGet("invoices/{id:int:min(1)}/receipt.pdf")]
+    public async Task<IActionResult> GetInvoiceReceiptPdf(int id, CancellationToken ct)
+    {
+        var pdf = await service.GenerateInvoiceReceiptPdfAsync(id, ct);
+        return pdf is { } doc
+            ? File(doc.PdfBytes, "application/pdf", doc.FileName)
+            : NotFound(new { message = "Counter invoice not found." });
+    }
+
     [Authorize(Policy = "sales.create")]
     [HttpPost("invoices")]
     [RequestSizeLimit(32768)]
@@ -195,6 +205,14 @@ public sealed class PosCounterController(
     [HttpGet("till/current")]
     public async Task<ActionResult<PosTillSummaryDto>> GetCurrentTill(CancellationToken ct, DateOnly? date = null) =>
         Ok(await service.GetTillSummaryAsync(date, ct));
+
+    [Authorize(Policy = "sales.view")]
+    [HttpGet("till/z-report.pdf")]
+    public async Task<IActionResult> GetTillZReportPdf(CancellationToken ct, DateOnly? date = null)
+    {
+        var pdf = await service.GenerateTillZReportPdfAsync(date, ct);
+        return File(pdf.PdfBytes, "application/pdf", pdf.FileName);
+    }
 
     [Authorize(Policy = "sales.create")]
     [HttpPut("till/count")]

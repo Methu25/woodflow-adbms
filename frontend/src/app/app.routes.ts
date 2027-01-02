@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { authGuard, guestGuard, ownerGuard } from './core/auth/auth.guards';
 import { permissionGuard } from './core/auth/permission.guard';
+import { FinishingBoardComponent } from './components/finishing-board/finishing-board.component';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'splash' },
@@ -10,6 +11,7 @@ export const routes: Routes = [
   { path: 'forgot-password', title: 'Password Help | WoodFlow', loadComponent: () => import('./features/password-recovery/recovery-public.component').then(m => m.RecoveryPublicComponent) },
   { path: 'reset-password', title: 'Set New Password | WoodFlow', data: { resetting: true }, loadComponent: () => import('./features/password-recovery/recovery-public.component').then(m => m.RecoveryPublicComponent) },
   { path: 'initial-setup', title: 'First Owner Setup | WoodFlow', canActivate: [guestGuard], loadComponent: () => import('./features/auth/initial-setup/initial-setup.component').then(m => m.InitialSetupComponent) },
+  { path: 'finishing', component: FinishingBoardComponent}
   {
     path: '',
     canActivateChild: [authGuard],

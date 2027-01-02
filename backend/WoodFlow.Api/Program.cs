@@ -151,6 +151,7 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.UseCors(;)
 app.Run();
 
 public partial class Program;

@@ -1208,7 +1208,7 @@ public sealed class PosCounterRepository(
             }
 
             var oldJson = JsonSerializer.Serialize(new { status = existing.InvoiceStatus, totalAmount = existing.TotalAmount });
-            var newJson = JsonSerializer.Serialize(new { status = newStatus, refundAmount, reason, restoredUnits = targetLines.Sum(l => l.Quantity) });
+            var newJson = JsonSerializer.Serialize(new { status = newStatus, refundAmount, restoredUnits = targetLines.Sum(l => l.Quantity) });
 
             await using (var auditCmd = new NpgsqlCommand("""
                 INSERT INTO public.audit_logs (user_id, action, entity_name, entity_id, old_values, new_values)

@@ -50,8 +50,6 @@
         </div>
         <span class="section-pill">{{ dash.activeCustomTotal }} Active</span>
       </div>
-      <span class="section-pill">{{ dash.activeCustomTotal }} Active</span>
-    </div>
 
       <div class="stage-cards-grid two-col">
         @for (card of dash.customStages; track card.stage) {
@@ -69,8 +67,7 @@
           </button>
         }
       </div>
-      <span class="section-pill neutral">{{ dash.activeNonCustomTotal }} Active</span>
-    </div>
+    </section>
   }
 
   <!-- Filtered Stage / History Order Table -->
@@ -95,14 +92,6 @@
           <button type="button" class="btn-ghost-sm" (click)="clearSelection()">Close Table</button>
         </div>
       </div>
-      <div class="toolbar-controls">
-        <input type="search" class="table-search" [ngModel]="searchTerm()" (ngModelChange)="searchTerm.set($event)"
-          (keyup.enter)="loadSelectedOrders()" placeholder="Search order ID, customer, item..."
-          aria-label="Filter tracked orders" />
-        <button type="button" class="btn-secondary-sm" (click)="loadSelectedOrders()">Search</button>
-        <button type="button" class="btn-ghost-sm" (click)="clearSelection()">Close Table</button>
-      </div>
-    </div>
 
       @if (loadingOrders()) {
         <div class="loading-box">Loading orders...</div>

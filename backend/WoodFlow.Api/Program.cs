@@ -58,6 +58,8 @@ builder.Services.AddSingleton<CustomOrderInstallmentService>();
 builder.Services.AddSingleton<IFullPaymentsRepository, FullPaymentsRepository>();
 builder.Services.AddSingleton<FullPaymentsService>();
 builder.Services.AddSingleton<IOwnerNotificationRepository, OwnerNotificationRepository>();
+builder.Services.AddSingleton<IAnalyticsRepository, AnalyticsRepository>();
+builder.Services.AddSingleton<AnalyticsService>();
 builder.Services.AddScoped<IWorkshopCarpentryService, WorkshopCarpentryService>();
 builder.Services.AddSingleton<IOrderTrackingRepository, OrderTrackingRepository>();
 builder.Services.AddScoped<IOrderTrackingService, OrderTrackingService>();

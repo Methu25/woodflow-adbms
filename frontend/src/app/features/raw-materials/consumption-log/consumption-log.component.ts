@@ -198,6 +198,14 @@ export class ConsumptionLogComponent implements OnInit {
     return 'HEALTHY';
   }
 
+  impactLabel(impact: string): string {
+    if (impact === 'ALL') return 'All';
+    if (impact === 'CRITICAL ALERT') return 'Critical Low';
+    if (impact === 'LOW TRIGGERED') return 'Low Stock';
+    if (impact === 'DEDUCTED') return 'Normal';
+    return impact;
+  }
+
   onSubmit(event: Event): void {
     event.preventDefault();
     this.errorMessage.set(null);
@@ -334,10 +342,10 @@ export class ConsumptionLogComponent implements OnInit {
   private extractErrorMessage(err: unknown, fallback: string): string {
     if (err instanceof HttpErrorResponse) {
       if (err.status === 403) {
-        return 'Access denied: you lack the required inventory permission for this action.';
+        return 'You do not have permission to issue materials.';
       }
       if (err.status === 503) {
-        return 'Backend service or PostgreSQL database is temporarily unavailable.';
+        return 'Service is temporarily unavailable. Please try again.';
       }
       if (err.error && typeof err.error === 'object' && 'message' in err.error && typeof err.error.message === 'string') {
         return err.error.message;

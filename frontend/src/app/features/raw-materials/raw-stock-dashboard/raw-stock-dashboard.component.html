@@ -4,15 +4,15 @@
     <div class="breadcrumb-trail">
       <a routerLink="/inventory">Inventory</a>
       <span class="breadcrumb-separator">/</span>
-      <span>Workshop Raw Materials & Supplies</span>
+      <span>Raw Materials &amp; Supplies</span>
     </div>
     <div class="status-pill-live">
       <span class="status-dot-pulse"></span>
-      <span>Yard Stockroom Active · Kottawa</span>
+      <span>Kottawa Workshop Store</span>
     </div>
   </div>
 
-  <!-- Inventory Section Switcher (Option 1: Finished Furniture Inventory vs Option 2: Raw Materials & Supplies) -->
+  <!-- Inventory Section Switcher -->
   <div class="inv-section-switcher" role="navigation" aria-label="Inventory module switcher">
     <span class="switcher-label">Inventory Workspace Mode</span>
     <div class="switcher-pills">
@@ -27,31 +27,30 @@
     </div>
   </div>
 
-  <!-- Shared Sub-Navigation Bar across all Raw Materials Screens + Link to Finished Goods -->
+  <!-- Shared Sub-Navigation Bar -->
   <nav class="subnav-bar" aria-label="Raw Materials Sub-navigation">
-    <a routerLink="/inventory/raw-materials" class="subnav-link active-link">01. Stock Dashboard</a>
-    <a routerLink="/inventory/raw-materials/new" class="subnav-link">02. New Material Master</a>
-    <a routerLink="/inventory/raw-materials/grn" class="subnav-link">03. Restock GRN</a>
+    <a routerLink="/inventory/raw-materials" class="subnav-link active-link">01. Stock List</a>
+    <a routerLink="/inventory/raw-materials/new" class="subnav-link">02. Add Material</a>
+    <a routerLink="/inventory/raw-materials/grn" class="subnav-link">03. Receive Stock (GRN)</a>
     <a routerLink="/inventory/suppliers" class="subnav-link">04. Suppliers</a>
-    <a routerLink="/inventory/raw-materials/consumption" class="subnav-link">05. Consumption Log</a>
+    <a routerLink="/inventory/raw-materials/consumption" class="subnav-link">05. Issue to Job</a>
     <a routerLink="/inventory/raw-materials/reorder" class="subnav-link">06. Low-Stock Reorder</a>
-    <a routerLink="/inventory/raw-materials/allocation" class="subnav-link">07. Job Allocation</a>
   </nav>
 
   <!-- Header Row -->
   <div class="header-row">
     <div class="header-titles">
-      <h1>Workshop Stockroom & Raw Inventory</h1>
-      <p>Tracking raw timber (cu.ft), foam, fabric meters, varnish gallons, screws & supplies with trigger monitoring</p>
+      <h1>Raw Materials Stock</h1>
+      <p>View timber, boards, hardware, fabric, paint, and other workshop supplies</p>
     </div>
     <div class="header-actions">
-      <a routerLink="/inventory/raw-materials/grn" class="btn-secondary-rm">+ Post Restock GRN</a>
-      <a routerLink="/inventory/raw-materials/new" class="btn-primary-rm">+ New Material SKU</a>
+      <a routerLink="/inventory/raw-materials/grn" class="btn-secondary-rm">+ Receive Stock</a>
+      <a routerLink="/inventory/raw-materials/new" class="btn-primary-rm">+ Add Material</a>
     </div>
   </div>
 
   @if (service.loading()) {
-    <div class="empty-state">Loading workshop stock ledger...</div>
+    <div class="empty-state">Loading raw materials...</div>
   } @else if (service.error()) {
     <div class="empty-state" style="color: #dc2626;">{{ service.error() }}</div>
   } @else {
@@ -59,24 +58,24 @@
       <!-- 4 KPI Cards -->
       <div class="kpi-grid">
         <div class="kpi-card">
-          <div class="kpi-label">Total Raw SKUs</div>
+          <div class="kpi-label">Total Materials</div>
           <div class="kpi-value">{{ dash.totalSkus }}</div>
-          <div class="kpi-sub">Across 6 Workshop Categories</div>
+          <div class="kpi-sub">Active workshop items</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Yard Valuation</div>
+          <div class="kpi-label">Total Stock Value</div>
           <div class="kpi-value">Rs. {{ dash.totalValuationLkr | number:'1.2-2' }}</div>
-          <div class="kpi-sub">Current On-Hand Value</div>
+          <div class="kpi-sub">Current value on hand</div>
         </div>
         <div class="kpi-card alert-card">
-          <div class="kpi-label">Low Stock Alerts</div>
+          <div class="kpi-label">Low Stock Items</div>
           <div class="kpi-value">{{ dash.lowStockCount }}</div>
-          <div class="kpi-sub">{{ dash.criticalStockCount }} critical below 50% buffer</div>
+          <div class="kpi-sub">{{ dash.criticalStockCount }} critically low</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Approved Suppliers</div>
+          <div class="kpi-label">Active Suppliers</div>
           <div class="kpi-value">{{ dash.activeSuppliersCount }}</div>
-          <div class="kpi-sub">Accredited Mills & Importers</div>
+          <div class="kpi-sub">Ready to order from</div>
         </div>
       </div>
 
@@ -103,19 +102,19 @@
         </div>
       </div>
 
-      <!-- Stock Ledger Table -->
+      <!-- Stock Table -->
       <div class="ledger-table-card">
         <table class="stock-table">
           <thead>
             <tr>
-              <th>SKU Code</th>
-              <th>Material Name & Location</th>
+              <th>Code</th>
+              <th>Material &amp; Location</th>
               <th>Category</th>
-              <th>On-Hand</th>
-              <th>Safety Level</th>
+              <th>In Stock</th>
+              <th>Min Level</th>
               <th>Unit Cost</th>
-              <th>Valuation</th>
-              <th>Trigger Status</th>
+              <th>Total Value</th>
+              <th>Status</th>
               <th style="text-align: right;">Actions</th>
             </tr>
           </thead>
@@ -137,11 +136,11 @@
                 <td>Rs. {{ item.valuationLkr | number:'1.2-2' }}</td>
                 <td>
                   @if (item.stockStatus === 'CRITICAL') {
-                    <span class="status-pill CRITICAL">&bull; CRITICAL LOW</span>
+                    <span class="status-pill CRITICAL">&bull; CRITICAL</span>
                   } @else if (item.stockStatus === 'LOW STOCK') {
                     <span class="status-pill LOW">&bull; LOW STOCK</span>
                   } @else {
-                    <span class="status-pill HEALTHY">&check; Adequate</span>
+                    <span class="status-pill HEALTHY">&check; OK</span>
                   }
                 </td>
                 <td class="actions-cell">
@@ -151,7 +150,7 @@
               </tr>
             } @empty {
               <tr>
-                <td colspan="9" class="empty-state">No raw materials found matching the current filter.</td>
+                <td colspan="9" class="empty-state">No materials found for this filter.</td>
               </tr>
             }
           </tbody>

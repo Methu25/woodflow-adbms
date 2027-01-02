@@ -175,10 +175,10 @@ export class LowStockReorderComponent implements OnInit {
   private extractErrorMessage(err: unknown, fallback: string): string {
     if (err instanceof HttpErrorResponse) {
       if (err.status === 403) {
-        return 'Access denied: you lack the required inventory permission to view reorder alerts.';
+        return 'You do not have permission to view reorder alerts.';
       }
       if (err.status === 503) {
-        return 'Backend service or PostgreSQL database is temporarily unavailable.';
+        return 'Service is temporarily unavailable. Please try again.';
       }
       if (err.error && typeof err.error === 'object' && 'message' in err.error && typeof err.error.message === 'string') {
         return err.error.message;

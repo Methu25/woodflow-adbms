@@ -5,15 +5,15 @@
       <span class="breadcrumb-separator">/</span>
       <a routerLink="/inventory/raw-materials">Raw Materials</a>
       <span class="breadcrumb-separator">/</span>
-      <span>Restock GRN</span>
+      <span>Receive Stock (GRN)</span>
     </div>
     <div class="status-pill-live">
       <span class="status-dot-pulse"></span>
-      <span>ACID Stock-In · FOR UPDATE Lock Active</span>
+      <span>Kottawa Workshop Store</span>
     </div>
   </div>
 
-  <!-- Inventory Section Switcher (Option 1: Finished Furniture Inventory vs Option 2: Raw Materials & Supplies) -->
+  <!-- Inventory Section Switcher -->
   <div class="inv-section-switcher" role="navigation" aria-label="Inventory module switcher">
     <span class="switcher-label">Inventory Workspace Mode</span>
     <div class="switcher-pills">
@@ -29,116 +29,111 @@
   </div>
 
   <nav class="subnav-bar" aria-label="Raw Materials Sub-navigation">
-    <a routerLink="/inventory/raw-materials" class="subnav-link">01. Stock Dashboard</a>
-    <a routerLink="/inventory/raw-materials/new" class="subnav-link">02. New Material Master</a>
-    <a routerLink="/inventory/raw-materials/grn" class="subnav-link active-link">03. Restock GRN</a>
+    <a routerLink="/inventory/raw-materials" class="subnav-link">01. Stock List</a>
+    <a routerLink="/inventory/raw-materials/new" class="subnav-link">02. Add Material</a>
+    <a routerLink="/inventory/raw-materials/grn" class="subnav-link active-link">03. Receive Stock (GRN)</a>
     <a routerLink="/inventory/suppliers" class="subnav-link">04. Suppliers</a>
-    <a routerLink="/inventory/raw-materials/consumption" class="subnav-link">05. Consumption Log</a>
+    <a routerLink="/inventory/raw-materials/consumption" class="subnav-link">05. Issue to Job</a>
     <a routerLink="/inventory/raw-materials/reorder" class="subnav-link">06. Low-Stock Reorder</a>
-    <a routerLink="/inventory/raw-materials/allocation" class="subnav-link">07. Job Allocation</a>
   </nav>
 
   <div class="header-row">
     <div class="header-titles">
-      <h1>Goods Receipt Note (GRN) &amp; Yard Restock</h1>
-      <p>Log accredited timber &amp; supply deliveries, verify moisture grading, and commit transactional stock-in records</p>
+      <h1>Receive Stock (GRN)</h1>
+      <p>Record supplier deliveries to add materials into workshop stock</p>
     </div>
     <div class="header-actions">
-      <a routerLink="/inventory/raw-materials" class="btn-secondary-rm">&larr; Stock Dashboard</a>
+      <a routerLink="/inventory/raw-materials" class="btn-secondary-rm">&larr; Stock List</a>
       <button type="button" class="btn-secondary-rm" (click)="refreshData()" [disabled]="loading()">
-        {{ loading() ? 'Refreshing...' : 'Refresh Ledger' }}
+        {{ loading() ? 'Refreshing...' : 'Refresh' }}
       </button>
     </div>
   </div>
 
   <div class="kpi-grid">
     <div class="rm-card">
-      <div class="kpi-label">Receipts Logged</div>
+      <div class="kpi-label">Deliveries Logged</div>
       <div class="kpi-value">{{ totalReceiptsCount() }}</div>
-      <div class="rm-muted">Recent Yard GRN Entries</div>
+      <div class="rm-muted">Recent stock-in records</div>
     </div>
     <div class="rm-card">
       <div class="kpi-label">Total Units Received</div>
       <div class="kpi-value">{{ totalUnitsReceived() | number:'1.2-2' }}</div>
-      <div class="rm-muted">Cumulative Intake Volume</div>
+      <div class="rm-muted">Added across deliveries</div>
     </div>
     <div class="rm-card">
-      <div class="kpi-label">Total GRN Value</div>
+      <div class="kpi-label">Total Purchase Value</div>
       <div class="kpi-value">Rs. {{ totalGrnValueLkr() | number:'1.2-2' }}</div>
-      <div class="rm-muted">Logged Procurement Spend</div>
+      <div class="rm-muted">Total cost of logged deliveries</div>
     </div>
     <div class="rm-card" [class.alert-card]="lowStockSkuCount() > 0">
-      <div class="kpi-label">Pending Restock SKUs</div>
+      <div class="kpi-label">Items Low on Stock</div>
       <div class="kpi-value">{{ lowStockSkuCount() }}</div>
-      <div class="rm-muted">Materials At or Below Reorder</div>
+      <div class="rm-muted">At or below minimum level</div>
     </div>
   </div>
 
   @if (errorMessage()) {
     <div class="flex-between banner CRITICAL" role="alert">
-      <strong>GRN Error:</strong> {{ errorMessage() }}
+      <span><strong>Error:</strong> {{ errorMessage() }}</span>
     </div>
   }
 
   @if (successBanner(); as grn) {
     <div class="flex-between banner HEALTHY" role="status">
       <div>
-        <strong>Posted {{ grn.grnNumber }}:</strong>
+        <strong>Saved {{ grn.grnNumber }}:</strong>
         Added +{{ grn.quantityReceived | number:'1.2-2' }} {{ grn.unitOfMeasure }} to
         <span class="mono accent">{{ grn.materialCode }}</span> ({{ grn.materialName }})
         @if (grn.supplierName) {
           from {{ grn.supplierName }}
         }.
       </div>
-      <a routerLink="/inventory/raw-materials" class="ok-text" style="text-decoration:none">View Updated Dashboard &rarr;</a>
+      <a routerLink="/inventory/raw-materials" class="ok-text" style="text-decoration:none">View Stock List &rarr;</a>
     </div>
   }
 
   <div class="grn-layout">
     <div class="rm-card">
-      <h2 class="card-title">Post New Goods Receipt Note</h2>
+      <h2 class="card-title">Record New Delivery</h2>
 
       @if (!canCreate()) {
         <div class="flex-between banner LOW">
-          Read-only view: posting a GRN requires <code>inventory.create</code> permission.
+          View only: you do not have permission to record new deliveries.
         </div>
       }
 
       <form (submit)="onSubmit($event)">
         <div class="form-grid-2">
           <div class="form-group">
-            <label class="field-label" for="grnMaterial">Raw Material SKU <span class="accent">*</span></label>
+            <label class="field-label" for="grnMaterial">Material <span class="accent">*</span></label>
             <select
               id="grnMaterial"
               class="form-control"
-              [value]="selectedMaterialId() ?? ''"
               (change)="onMaterialChange($event)"
               required>
-              <option value="">-- Select Raw Material SKU --</option>
+              <option value="" [selected]="selectedMaterialId() === null">-- Select Material --</option>
               @for (mat of materials(); track mat.materialId) {
-                <option [value]="mat.materialId">
+                <option [value]="mat.materialId" [selected]="selectedMaterialId() === mat.materialId">
                   {{ mat.materialCode }} · {{ mat.name }} ({{ mat.quantityOnHand | number:'1.2-2' }} {{ mat.unitOfMeasure }})
                 </option>
               }
             </select>
-            <span class="rm-muted">Target yard SKU locked with SELECT ... FOR UPDATE on commit</span>
           </div>
 
           <div class="form-group">
-            <label class="field-label" for="grnSupplier">Accredited Supplier</label>
+            <label class="field-label" for="grnSupplier">Supplier</label>
             <select
               id="grnSupplier"
               class="form-control"
-              [value]="selectedSupplierId() ?? ''"
               (change)="onSupplierChange($event)">
-              <option value="">-- Direct Yard / Walk-in Mill --</option>
+              <option value="" [selected]="selectedSupplierId() === null">-- Direct / Walk-in --</option>
               @for (sup of suppliers(); track sup.supplierId) {
-                <option [value]="sup.supplierId">
+                <option [value]="sup.supplierId" [selected]="selectedSupplierId() === sup.supplierId">
                   {{ sup.companyName }} ({{ sup.supplierCode }})
                 </option>
               }
             </select>
-            <span class="rm-muted">Preferred supplier auto-selected when contracted</span>
           </div>
         </div>
 
@@ -160,7 +155,6 @@
               [value]="quantityReceived()"
               (input)="onQtyChange($event)"
               required />
-            <span class="rm-muted">Enforced by CHECK (quantity_received &gt; 0)</span>
           </div>
 
           <div class="form-group">
@@ -174,13 +168,12 @@
               [value]="unitCost()"
               (input)="onUnitCostChange($event)"
               required />
-            <span class="rm-muted">Updates standard SKU unit cost on receipt</span>
           </div>
         </div>
 
         <div class="form-grid-2">
           <div class="form-group">
-            <label class="field-label" for="grnMoisture">Timber Moisture Content (%)</label>
+            <label class="field-label" for="grnMoisture">Timber Moisture (%)</label>
             <input
               id="grnMoisture"
               type="number"
@@ -190,7 +183,7 @@
               class="form-control"
               [value]="moisturePct()"
               (input)="onMoistureChange($event)" />
-            <span class="rm-muted">Ideal kiln-dried range: 8% – 14% (0% for non-timber)</span>
+            <span class="rm-muted">Best range for timber: 8% – 14% (0% for other items)</span>
           </div>
 
           <div class="form-group">
@@ -199,20 +192,19 @@
               id="grnReceivedBy"
               type="text"
               class="form-control"
-              placeholder="e.g. Sunil Perera (Foreman)"
+              placeholder="e.g. Sunil Perera"
               [value]="receivedBy()"
               (input)="onReceivedByChange($event)"
               required />
-            <span class="rm-muted">Responsible storekeeper or workshop foreman</span>
           </div>
         </div>
 
         <div class="form-group">
-          <label class="field-label" for="grnNotes">Lorry Number &amp; Inspection Notes</label>
+          <label class="field-label" for="grnNotes">Delivery Notes</label>
           <textarea
             id="grnNotes"
             class="form-control"
-            placeholder="e.g. Delivered via Moratuwa Lorry WP-GA-4512, planks inspected free of sapwood defects..."
+            placeholder="e.g. Lorry number, timber condition, or supplier bill reference..."
             [value]="notes()"
             (input)="onNotesChange($event)"></textarea>
         </div>
@@ -225,18 +217,18 @@
             type="submit"
             class="btn-primary-rm"
             [disabled]="submitting() || !canCreate() || !selectedMaterialId()">
-            {{ submitting() ? 'Committing GRN...' : 'Post Goods Receipt (GRN)' }}
+            {{ submitting() ? 'Saving...' : 'Save Delivery (GRN)' }}
           </button>
         </div>
       </form>
     </div>
 
     <div class="rm-card preview-card">
-      <h3 class="card-title" style="font-size:16px">Live Stock-In &amp; Trigger Inspector</h3>
+      <h3 class="card-title" style="font-size:16px">Stock Preview</h3>
 
       @if (selectedMaterial(); as mat) {
         <div class="inset-box">
-          <div class="field-label">Projected Stock Transition · <span class="mono accent">{{ mat.materialCode }}</span></div>
+          <div class="field-label">Updated Stock · <span class="mono accent">{{ mat.materialCode }}</span></div>
           <div class="flex-row">
             <span>{{ mat.quantityOnHand | number:'1.2-2' }}</span>
             <span>&rarr;</span>
@@ -252,72 +244,52 @@
             </span>
           </div>
           @if (clearsLowStockAlert()) {
-            <div class="ok-text rm-muted">&check; Restock clears active low-stock threshold ({{ mat.reorderLevel | number:'1.2-2' }} {{ mat.unitOfMeasure }}).</div>
+            <div class="ok-text rm-muted">&check; This delivery brings stock back above the minimum level ({{ mat.reorderLevel | number:'1.2-2' }} {{ mat.unitOfMeasure }}).</div>
           }
         </div>
 
         <div class="inset-box">
           <div class="flex-between kpi-row">
-            <span>Safety Reorder Level:</span>
+            <span>Minimum Level:</span>
             <span>{{ mat.reorderLevel | number:'1.2-2' }} {{ mat.unitOfMeasure }}</span>
           </div>
           <div class="flex-between kpi-row">
-            <span>Storage Bay:</span>
+            <span>Storage Location:</span>
             <span>{{ mat.storageLocation }}</span>
           </div>
           <div class="flex-between kpi-row">
-            <span>Moisture Inspection:</span>
+            <span>Moisture Check:</span>
             <span class="pill" [ngClass]="moistureAssessment().level === 'IDEAL' ? 'HEALTHY' : (moistureAssessment().level === 'CAUTION' ? 'LOW' : (moistureAssessment().level === 'HIGH' ? 'CRITICAL' : 'STANDARD'))">
               {{ moisturePct() | number:'1.1-1' }}% · {{ moistureAssessment().label }}
             </span>
           </div>
           <div class="flex-between kpi-row">
-            <span>GRN Line Total:</span>
+            <span>Delivery Total:</span>
             <strong>Rs. {{ lineTotalLkr() | number:'1.2-2' }}</strong>
           </div>
           <div class="flex-between kpi-row" style="margin-bottom:0;padding-top:6px;border-top:1px dashed #cfe2f3;font-weight:700;color:#073763">
-            <span>Updated SKU Valuation:</span>
+            <span>New Stock Value:</span>
             <span>Rs. {{ projectedValuationLkr() | number:'1.2-2' }}</span>
           </div>
         </div>
       } @else {
         <div class="inset-box rm-muted">
-          Select a raw material SKU on the left to inspect its stock transition and database pipeline.
+          Choose a material on the left to preview the updated stock balance and total cost.
         </div>
       }
-
-      <h4 class="field-label">PostgreSQL ACID Transaction Pipeline</h4>
-      <ul style="list-style:none;padding:0;margin:6px 0 0;font-size:11px">
-        <li class="flex-between constraint-item">
-          <span class="mono rm-muted">1. SELECT ... FOR UPDATE</span>
-          <span class="ok-text">ROW LOCK</span>
-        </li>
-        <li class="flex-between constraint-item">
-          <span class="mono rm-muted">2. UPDATE raw_materials</span>
-          <span class="ok-text">+QTY &amp; COST</span>
-        </li>
-        <li class="flex-between constraint-item">
-          <span class="mono rm-muted">3. INSERT raw_material_receipts</span>
-          <span class="ok-text">GRN-2026</span>
-        </li>
-        <li class="flex-between constraint-item">
-          <span class="mono rm-muted">4. trg_check_low_raw_stock</span>
-          <span class="ok-text">{{ projectedStatus() }}</span>
-        </li>
-      </ul>
     </div>
   </div>
 
   <div class="rm-card ledger-card">
     <div class="flex-between ledger-header">
       <div>
-        <h2 class="card-title" style="font-size:16px;border:0;padding:0;margin:0">Recent Goods Receipt Ledger</h2>
-        <p class="rm-muted">Audit history of yard stock-in deliveries from <code>raw_material_receipts</code></p>
+        <h2 class="card-title" style="font-size:16px;border:0;padding:0;margin:0">Recent Deliveries</h2>
+        <p class="rm-muted">Past supplier deliveries added to workshop stock</p>
       </div>
       <input
         type="text"
         class="form-control search-input"
-        placeholder="Filter GRN #, SKU, supplier or foreman..."
+        placeholder="Search GRN #, material, or supplier..."
         [value]="ledgerSearch()"
         (input)="onLedgerSearch($event)" />
     </div>
@@ -326,7 +298,7 @@
       <thead>
         <tr>
           <th>GRN Number</th>
-          <th>Material SKU</th>
+          <th>Material</th>
           <th>Supplier</th>
           <th>Qty Received</th>
           <th>Unit Cost &amp; Total</th>
@@ -337,7 +309,7 @@
       <tbody>
         @if (loading() && receipts().length === 0) {
           <tr>
-            <td colspan="7" class="empty-state">Loading Goods Receipt Note ledger...</td>
+            <td colspan="7" class="empty-state">Loading deliveries...</td>
           </tr>
         } @else {
           @for (r of filteredReceipts(); track r.receiptId) {
@@ -350,7 +322,7 @@
                   <div class="rm-muted">{{ r.notes }}</div>
                 }
               </td>
-              <td>{{ r.supplierName || 'Direct Yard Sourcing' }}</td>
+              <td>{{ r.supplierName || 'Direct Purchase' }}</td>
               <td>
                 <strong class="ok-text">+{{ r.quantityReceived | number:'1.2-2' }}</strong>
                 <span class="uom-badge">{{ r.unitOfMeasure }}</span>
@@ -371,7 +343,7 @@
             </tr>
           } @empty {
             <tr>
-              <td colspan="7" class="empty-state">No Goods Receipt Notes match the current filter.</td>
+              <td colspan="7" class="empty-state">No deliveries match your search.</td>
             </tr>
           }
         }

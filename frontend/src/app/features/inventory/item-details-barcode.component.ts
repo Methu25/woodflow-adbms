@@ -241,11 +241,17 @@ export class ItemDetailsBarcodeComponent {
 
     const isPos = m.movementType === 'POS_SALE';
     const isAudit = m.movementType === 'STOCK_CORRECTION';
+    const isDelivery = m.movementType === 'CUSTOM_DELIVERY';
+    const isReturn = m.movementType === 'SHOWROOM_RETURN';
     const badgeLabel = isPos
-      ? '● POS Sale (trg_pos_stock_deduct)'
+      ? '● POS Sale'
       : isAudit
-        ? '● Physical Audit Verified'
-        : '● Workshop Finishing In';
+        ? '● Stock Count Adjustment'
+        : isDelivery
+          ? '● Custom Delivery'
+          : isReturn
+            ? '● Customer Return'
+            : '● Added from Workshop';
 
     const abs = Math.abs(m.quantityChanged);
     const unitWord = abs === 1 ? 'Unit' : 'Units';

@@ -77,18 +77,18 @@
     }
   </nav>
 
-  <!-- Page Header Row (Matches Screen 07: 29:1639) -->
+  <!-- Page Header Row -->
   <div class="page-header-row">
     <div>
-      <h1 id="alerts-heading">Low-Stock Alerts &amp; POS Trigger Monitor</h1>
+      <h1 id="alerts-heading">Low-Stock Alerts</h1>
       <p class="page-subtitle">
-        Automated threshold warnings from trg_pos_stock_deduct &amp; direct workshop replenishment requests
+        See items running low or out of stock, and send restock requests to the workshop
       </p>
     </div>
 
     <div class="top-action-buttons">
       <button type="button" class="btn-sync-pos" (click)="syncPosAvailability()">
-        Sync POS Availability
+        Refresh Stock
       </button>
       <button
         type="button"
@@ -96,7 +96,7 @@
         (click)="requestBatchRestock()"
         [disabled]="batchBusy() || !permissions.has('inventory.edit')"
       >
-        {{ batchBusy() ? 'Requesting…' : '+ Request Batch Restock' }}
+        {{ batchBusy() ? 'Requesting…' : '+ Restock All Low Items' }}
       </button>
     </div>
   </div>
@@ -112,46 +112,46 @@
     <div class="alerts-notice" role="status">{{ notice() }}</div>
   }
 
-  <!-- 4 KPI Row (Matches Screen 07: 29:1647) -->
+  <!-- 4 KPI Row -->
   <div class="alerts-kpi-grid">
     <div class="kpi-card">
       <span class="kpi-icon red" aria-hidden="true">!</span>
       <div>
-        <span class="kpi-eyebrow">OUT-OF-STOCK FLOOR SKUS</span>
-        <strong class="kpi-number red-text">{{ outOfStockCount() }} SKUs</strong>
-        <p class="kpi-caption">Blocked on Member 1 POS Counter</p>
+        <span class="kpi-eyebrow">OUT OF STOCK</span>
+        <strong class="kpi-number red-text">{{ outOfStockCount() }} Items</strong>
+        <p class="kpi-caption">Blocked at POS until restocked</p>
       </div>
     </div>
 
     <div class="kpi-card">
       <span class="kpi-icon amber" aria-hidden="true">⚠</span>
       <div>
-        <span class="kpi-eyebrow">BELOW MIN REORDER LEVEL</span>
-        <strong class="kpi-number amber-text">{{ belowMinReorderCount() }} SKUs</strong>
-        <p class="kpi-caption">current_stock &lt;= min_reorder_level</p>
+        <span class="kpi-eyebrow">LOW STOCK</span>
+        <strong class="kpi-number amber-text">{{ belowMinReorderCount() }} Items</strong>
+        <p class="kpi-caption">At or below minimum level</p>
       </div>
     </div>
 
     <div class="kpi-card">
       <span class="kpi-icon blue" aria-hidden="true">↻</span>
       <div>
-        <span class="kpi-eyebrow">PENDING WORKSHOP RESTOCK</span>
+        <span class="kpi-eyebrow">REQUESTED FROM WORKSHOP</span>
         <strong class="kpi-number">{{ pendingWorkshopUnits() }} Units</strong>
-        <p class="kpi-caption">{{ activeRestockTickets() }} Active Restock Tickets in Shed</p>
+        <p class="kpi-caption">{{ activeRestockTickets() }} open restock request(s)</p>
       </div>
     </div>
 
     <div class="kpi-card">
-      <span class="kpi-icon green" aria-hidden="true">⚡</span>
+      <span class="kpi-icon green" aria-hidden="true">●</span>
       <div>
-        <span class="kpi-eyebrow">POS STOCK DEDUCT TRIGGER</span>
-        <strong class="kpi-trigger-title">trg_pos_stock_deduct</strong>
-        <p class="kpi-caption green-text">● {{ autoDeductionsToday() }} Auto-Deductions Today</p>
+        <span class="kpi-eyebrow">SOLD TODAY</span>
+        <strong class="kpi-number">{{ autoDeductionsToday() }} Sales</strong>
+        <p class="kpi-caption green-text">● Stock updated automatically</p>
       </div>
     </div>
   </div>
 
-  <!-- Alert Filter Bar (Matches Screen 07: 29:1672) -->
+  <!-- Alert Filter Bar -->
   <div class="alert-filter-bar">
     <div class="filter-tabs" role="tablist" aria-label="Low stock alert filters">
       <button
@@ -189,23 +189,23 @@
     </div>
 
     <p class="failsafe-rule">
-      Fail-Safe Rule: Automatically locks 0-stock SKUs on POS Counter
+      Out-of-stock items are blocked at the POS automatically
     </p>
   </div>
 
-  <!-- Low-Stock Reorder Table Card (Matches Screen 07: 29:1683) -->
+  <!-- Low-Stock Reorder Table Card -->
   <div class="reorder-table-card">
     <div class="table-responsive">
       <table class="reorder-table">
         <thead>
           <tr>
-            <th scope="col">FURNITURE ITEM &amp; SKU</th>
+            <th scope="col">ITEM &amp; SKU</th>
             <th scope="col">CATEGORY &amp; WOOD</th>
-            <th scope="col">FLOOR / MIN</th>
-            <th scope="col">ALERT STATUS</th>
-            <th scope="col">LAST POS DEDUCT TRIGGER</th>
-            <th scope="col" class="col-center">RESTOCK QTY</th>
-            <th scope="col" class="col-center">WORKSHOP ACTION</th>
+            <th scope="col">STOCK / MIN</th>
+            <th scope="col">STATUS</th>
+            <th scope="col">LAST SALE / CHANGE</th>
+            <th scope="col" class="col-center">ORDER QTY</th>
+            <th scope="col" class="col-center">ACTION</th>
           </tr>
         </thead>
         <tbody>
@@ -266,10 +266,10 @@
     <!-- Bottom Reorder Callout Footer (Matches Screen 07: 29:1777) -->
     <footer class="reorder-footer">
       <p class="footer-statement">
-        Showing {{ filteredAlerts().length }} Showroom Reorder Alerts · Prevents duplicate workshop production &amp; floor stockouts (Problem Statement #3)
+        Showing {{ filteredAlerts().length }} low-stock alert(s)
       </p>
       <button type="button" class="btn-export-reorder" (click)="exportReorderSheet()">
-        Export Reorder Sheet →
+        Export List (CSV) →
       </button>
     </footer>
   </div>

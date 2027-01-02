@@ -329,22 +329,42 @@ export class RestockGrnComponent implements OnInit {
     const rawMatId = qp.get('materialId');
     const parsedMatId = rawMatId ? Number(rawMatId) : NaN;
 
+    const rawSupId = qp.get('supplierId');
+    const parsedSupId = rawSupId ? Number(rawSupId) : NaN;
+    const explicitSupplierId =
+      Number.isInteger(parsedSupId) && parsedSupId > 0 && this.suppliers().some(s => s.supplierId === parsedSupId)
+        ? parsedSupId
+        : null;
+
     const rawQty = qp.get('qty');
     const parsedQty = rawQty ? parseFloat(rawQty) : NaN;
     const initialQty = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : null;
 
     if (Number.isInteger(parsedMatId) && parsedMatId > 0 && materials.some(m => m.materialId === parsedMatId)) {
-      this.applyMaterialSelection(parsedMatId, initialQty);
+      this.applyMaterialSelection(parsedMatId, initialQty, explicitSupplierId);
       return;
+    }
+
+    if (explicitSupplierId !== null) {
+      const supplier = this.suppliers().find(s => s.supplierId === explicitSupplierId);
+      const firstSuppliedId = supplier?.contractedMaterials?.[0]?.materialId;
+      if (firstSuppliedId && materials.some(m => m.materialId === firstSuppliedId)) {
+        this.applyMaterialSelection(firstSuppliedId, initialQty, explicitSupplierId);
+        return;
+      }
     }
 
     const firstLow = materials.find(m => m.stockStatus !== 'HEALTHY') ?? materials[0];
     if (firstLow) {
-      this.applyMaterialSelection(firstLow.materialId, initialQty);
+      this.applyMaterialSelection(firstLow.materialId, initialQty, explicitSupplierId);
     }
   }
 
-  private applyMaterialSelection(materialId: number, overrideQty: number | null): void {
+  private applyMaterialSelection(
+    materialId: number,
+    overrideQty: number | null,
+    overrideSupplierId: number | null = null,
+  ): void {
     const mat = this.materials().find(m => m.materialId === materialId);
     if (!mat) return;
 
@@ -358,8 +378,12 @@ export class RestockGrnComponent implements OnInit {
     const isWood = mat.category === 'Timber' || mat.category === 'Boards';
     this.moisturePct.set(isWood ? 12 : 0);
 
-    const preferredSupplier = this.findSupplierForMaterial(mat.materialId);
-    this.selectedSupplierId.set(preferredSupplier?.supplierId ?? null);
+    if (overrideSupplierId !== null) {
+      this.selectedSupplierId.set(overrideSupplierId);
+    } else {
+      const preferredSupplier = this.findSupplierForMaterial(mat.materialId);
+      this.selectedSupplierId.set(preferredSupplier?.supplierId ?? null);
+    }
   }
 
   private findSupplierForMaterial(materialId: number): SupplierItem | null {
@@ -384,10 +408,10 @@ export class RestockGrnComponent implements OnInit {
   private extractErrorMessage(err: unknown, fallback: string): string {
     if (err instanceof HttpErrorResponse) {
       if (err.status === 403) {
-        return 'Access denied: you lack the required inventory permission for this action.';
+        return 'You do not have permission to record deliveries.';
       }
       if (err.status === 503) {
-        return 'Backend service or PostgreSQL database is temporarily unavailable.';
+        return 'Service is temporarily unavailable. Please try again.';
       }
       if (err.error && typeof err.error === 'object' && 'message' in err.error && typeof err.error.message === 'string') {
         return err.error.message;

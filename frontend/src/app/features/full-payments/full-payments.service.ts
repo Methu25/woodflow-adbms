@@ -199,4 +199,14 @@ export class FullPaymentsService {
       timeout(12000),
     );
   }
+
+  downloadReceiptPdf(sourceType: string, sourceId: number, depositId?: number): Observable<Blob> {
+    let params = new HttpParams();
+    if (depositId && depositId > 0) {
+      params = params.set('depositId', String(depositId));
+    }
+    return this.http
+      .get(`${this.baseUrl}/${sourceType}/${sourceId}/receipt.pdf`, { params, responseType: 'blob' })
+      .pipe(timeout(15000));
+  }
 }

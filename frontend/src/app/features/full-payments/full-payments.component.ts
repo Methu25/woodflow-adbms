@@ -457,6 +457,28 @@ export class FullPaymentsComponent {
     );
   }
 
+  downloadPdf(depositId?: number, fileLabel?: string): void {
+    const det = this.selectedDetail();
+    if (!det) return;
+    this.errorMessage.set('');
+    this.service
+      .downloadReceiptPdf(det.sourceType, det.sourceId, depositId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: blob => {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${fileLabel || det.orderNumber}-receipt.pdf`;
+          a.click();
+          URL.revokeObjectURL(url);
+        },
+        error: err => {
+          this.errorMessage.set(err?.error?.message || 'Unable to download receipt PDF.');
+        },
+      });
+  }
+
   private generateIdempotencyKey(): string {
     return typeof crypto !== 'undefined' && 'randomUUID' in crypto
       ? `fp-${crypto.randomUUID()}`

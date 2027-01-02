@@ -23,8 +23,8 @@
           <path d="M2 6.5H14M5 1.8V3.8M11 1.8V3.8" stroke="#1685C5" stroke-width="1.4" stroke-linecap="round" />
         </svg>
         <div>
-          <p class="date-label">Fri, 13 Nov 2026</p>
-          <p class="showroom-sub">08:45 AM · Main Showroom</p>
+          <p class="date-label">{{ headerDate }}</p>
+          <p class="showroom-sub">{{ headerTime }}</p>
         </div>
       </div>
 
@@ -65,7 +65,7 @@
 
   <!-- Module Sub-Navigation Bar for the 7 Finished Furniture Screens -->
   <nav class="module-subnav" aria-label="Finished Furniture Inventory navigation">
-    @for (tab of navTabs; track tab.route) {
+    @for (tab of navTabs(); track tab.route) {
       <a
         [routerLink]="tab.route"
         routerLinkActive="active-tab"
@@ -108,7 +108,7 @@
     </div>
 
     <div class="category-pills" role="tablist" aria-label="Furniture categories">
-      @for (category of categories; track category) {
+      @for (category of categories(); track category) {
         <button
           type="button"
           class="category-pill"

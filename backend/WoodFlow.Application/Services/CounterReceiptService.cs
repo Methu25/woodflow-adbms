@@ -1249,6 +1249,19 @@ public sealed class CounterReceiptService(
         return Math.Abs(approvedDiscount - discountAmount) <= 0.05m;
     }
 
+    public async Task<(byte[] PdfBytes, string FileName)?> GenerateInvoiceReceiptPdfAsync(int invoiceId, CancellationToken ct)
+    {
+        var invoice = await GetInvoiceByIdAsync(invoiceId, ct);
+        if (invoice is null) return null;
+        return (PosPdfDocumentGenerator.BuildPosInvoiceReceiptPdf(invoice), $"{invoice.InvoiceNumber}-receipt.pdf");
+    }
+
+    public async Task<(byte[] PdfBytes, string FileName)> GenerateTillZReportPdfAsync(DateOnly? date, CancellationToken ct)
+    {
+        var till = await GetTillSummaryAsync(date, ct);
+        return (PosPdfDocumentGenerator.BuildTillZReportPdf(till), $"{till.ZReportNumber}.pdf");
+    }
+
     private static PosDraftBillDto MapDraft(
         PosDraftBillRecord r,
         IReadOnlyDictionary<int, ShowroomPosProduct> products,

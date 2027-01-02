@@ -1205,36 +1205,22 @@ export class PosCounterComponent {
   downloadReceiptJson(): void {
     const inv = this.lastCompletedInvoice();
     if (!inv) return;
-    const lines = [
-      `WIMALASIRI FURNITURE · KOTTAWA SHOWROOM`,
-      `Invoice: ${inv.invoiceNumber}  |  Date: ${new Date(inv.invoiceDate).toLocaleString()}`,
-      `Customer: ${inv.customerName} (${inv.customerPhone})`,
-      `Cashier: ${inv.billedByName} (${inv.tillNumber})`,
-      `--------------------------------------------------`,
-      ...inv.items.map(i => `${i.quantity}x ${i.itemName} (${i.skuCode}) - Rs. ${i.subtotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`),
-      `--------------------------------------------------`,
-      `Subtotal: Rs. ${inv.subtotalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
-      `Discount: -Rs. ${inv.discountAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
-      ...(inv.isCustomOrderDeposit
-        ? [
-            `Net Bill Value: Rs. ${(inv.netBillAmount ?? Math.max(0, inv.subtotalAmount - inv.discountAmount)).toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
-            `Retail Advance Paid: Rs. ${inv.totalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
-            `Remaining Balance (Full Payments): Rs. ${(inv.remainingBalance ?? Math.max(0, inv.subtotalAmount - inv.discountAmount - inv.totalAmount)).toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
-            `Collection Status: Hold in Showroom until Fully Paid`,
-          ]
-        : [
-            `Total Payable: Rs. ${inv.totalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
-          ]),
-      `Payment: ${inv.paymentModeLabel} (Received Rs. ${inv.cashReceived.toLocaleString('en-US', { minimumFractionDigits: 2 })} | Change Rs. ${inv.changeDue.toLocaleString('en-US', { minimumFractionDigits: 2 })})`,
-    ].join('\n');
-
-    const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${inv.invoiceNumber}-receipt.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    this.posService
+      .downloadInvoiceReceiptPdf(inv.invoiceId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: blob => {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${inv.invoiceNumber}-receipt.pdf`;
+          a.click();
+          URL.revokeObjectURL(url);
+        },
+        error: err => {
+          this.checkoutFailedMessage.set(err?.error?.message || 'Unable to generate PDF receipt.');
+        },
+      });
   }
 
   formatCurrency(amount: number): string {

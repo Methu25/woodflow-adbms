@@ -45,6 +45,20 @@ public sealed class FullPaymentsController(
             ? Ok(detail)
             : NotFound(new { message = "Full payment order not found." });
 
+    [Authorize(Policy = "full_payments.view")]
+    [HttpGet("{sourceType}/{sourceId:int:min(1)}/receipt.pdf")]
+    public async Task<IActionResult> GetOrderReceiptPdf(
+        string sourceType,
+        int sourceId,
+        [FromQuery] int? depositId = null,
+        CancellationToken ct = default)
+    {
+        var pdf = await service.GenerateOrderReceiptPdfAsync(sourceType, sourceId, depositId, ct);
+        return pdf is { } doc
+            ? File(doc.PdfBytes, "application/pdf", doc.FileName)
+            : NotFound(new { message = "Full payment order not found." });
+    }
+
     [Authorize(Policy = "full_payments.create")]
     [HttpPost("custom-orders/{orderId:int:min(1)}/payments")]
     [RequestSizeLimit(MaxProofBytes + 131072)]

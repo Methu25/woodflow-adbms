@@ -491,6 +491,7 @@
       <hr class="dlg-divider" />
       <div class="dlg-row dlg-row-total"><span>Total Paid</span><strong>{{ formatCurrency(rep.totalAmount) }}</strong></div>
       <div class="dlg-actions">
+        <button type="button" class="btn-dlg btn-dlg-cancel" (click)="downloadReceiptPdf(rep)">Download PDF</button>
         <a [href]="rep.whatsappShareUrl" target="_blank" rel="noopener" class="btn-dlg btn-dlg-whatsapp">Send on WhatsApp</a>
         <button type="button" class="btn-dlg btn-dlg-primary" (click)="printReceipt()">Print</button>
         <button type="button" class="btn-dlg btn-dlg-cancel" (click)="showReprintDialog.set(false)">Close</button>

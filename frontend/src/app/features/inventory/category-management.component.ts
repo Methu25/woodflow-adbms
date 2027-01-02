@@ -28,14 +28,12 @@ export class CategoryManagementComponent {
   readonly categories = signal<FinishedCategoryDto[]>([]);
   readonly searchQuery = signal<string>('');
 
-  // Inline Add Form (Matches Figma defaults: Verandah & Outdoor)
-  readonly newCategoryName = signal<string>('Verandah & Outdoor');
-  readonly newCategoryDescription = signal<string>(
-    'Weather-resistant treated Burma teak garden & patio furniture',
-  );
+  // Inline Add Form
+  readonly newCategoryName = signal<string>('');
+  readonly newCategoryDescription = signal<string>('');
   readonly newCategoryActive = signal<boolean>(true);
 
-  // Inline Edit Row State (Matches Figma row 4: Office & Study in inline edit mode by default)
+  // Inline Edit Row State
   readonly editingCategoryId = signal<number | null>(null);
   readonly editName = signal<string>('');
   readonly editDescription = signal<string>('');
@@ -46,23 +44,27 @@ export class CategoryManagementComponent {
   readonly error = signal<string>('');
   readonly success = signal<string>('');
 
-  readonly navTabs = [
+  readonly navTabs = computed(() => [
     { label: '01 Showroom Catalog', route: '/inventory', exact: true },
     { label: '02 Add / Edit Item', route: '/inventory/add', exact: false },
     { label: '03 Stock Movements', route: '/inventory/movements', exact: false },
     { label: '04 Stock Audit', route: '/inventory/audit', exact: false },
     { label: '05 Categories', route: '/inventory/categories', exact: false },
-    { label: '06 Item Details & Tag', route: '/inventory/items/1001', exact: false },
+    { label: '06 Item Details & Tag', route: `/inventory/items/${this.service.defaultDetailsItemId()}`, exact: false },
     { label: '07 Low-Stock Alerts', route: '/inventory/alerts', exact: false },
-  ];
+  ]);
 
-  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'P Rejishanth');
+  readonly headerDate = this.service.headerDateLabel();
+  readonly headerTime = this.service.headerTimeLabel();
+  readonly lowStockAlertCount = this.service.lowStockAlertCount;
+
+  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'Showroom Staff');
   readonly userRoleSubtitle = computed(() =>
     this.auth.user()?.role === 'OWNER' ? 'Owner · Finished Stock Lead' : 'Finished Stock Lead',
   );
   readonly userInitials = computed(() => {
     const parts = this.userDisplayName().trim().split(/\s+/);
-    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'PR';
+    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'WF';
   });
 
   readonly filteredCategories = computed(() => {
@@ -84,10 +86,10 @@ export class CategoryManagementComponent {
   });
 
   constructor() {
-    this.loadCategories(true);
+    this.loadCategories();
   }
 
-  loadCategories(selectDefaultEditRow = false): void {
+  loadCategories(): void {
     this.loading.set(true);
     this.error.set('');
     this.service
@@ -96,32 +98,13 @@ export class CategoryManagementComponent {
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
-      .subscribe(cats => {
-        const displayCats = cats.map((c, idx) => {
-          // Ensure realistic SKU badge counts matching Figma when DB has fewer sample rows
-          const fallbackCounts: Record<string, number> = {
-            'Living Room': 8,
-            'Bedroom': 7,
-            'Dining Room': 5,
-            'Office': 3,
-            'Office & Study': 3,
-            'Kids & Nursery': 1,
-          };
-          return {
-            ...c,
-            categoryName: c.categoryName === 'Office' ? 'Office & Study' : c.categoryName,
-            skuCount: c.skuCount > 0 ? c.skuCount : (fallbackCounts[c.categoryName] ?? (idx + 1)),
-          };
-        });
-        this.categories.set(displayCats);
-
-        if (selectDefaultEditRow && this.editingCategoryId() === null) {
-          const officeRow =
-            displayCats.find(c => c.categoryName.toLowerCase().includes('office')) ?? displayCats[3];
-          if (officeRow) {
-            this.startInlineEdit(officeRow);
-          }
-        }
+      .subscribe({
+        next: cats => {
+          this.categories.set(cats);
+        },
+        error: () => {
+          this.error.set('Unable to load furniture categories from the server.');
+        },
       });
   }
 
@@ -182,6 +165,11 @@ export class CategoryManagementComponent {
     this.error.set('');
   }
 
+  cancelInlineEdit(): void {
+    this.editingCategoryId.set(null);
+    this.error.set('');
+  }
+
   toggleRowStatus(cat: FinishedCategoryDto): void {
     if (!this.permissions.has('inventory.edit') || this.saving()) return;
 
@@ -207,16 +195,18 @@ export class CategoryManagementComponent {
       .subscribe({
         next: updated => {
           this.categories.update(list =>
-            list.map(c => (c.categoryId === cat.categoryId ? { ...c, isActive: updated.isActive } : c)),
+            list.map(c => (c.categoryId === cat.categoryId ? updated : c)),
           );
           this.success.set(
-            `Category "${cat.categoryName}" is now ${nextActive ? 'Active' : 'Inactive'}.`,
+            `Category "${updated.categoryName}" is now ${updated.isActive ? 'Active' : 'Inactive'}.`,
           );
         },
-        error: () => {
-          this.categories.update(list =>
-            list.map(c => (c.categoryId === cat.categoryId ? { ...c, isActive: nextActive } : c)),
-          );
+        error: (err: unknown) => {
+          if (err instanceof HttpErrorResponse && err.error?.message) {
+            this.error.set(err.error.message);
+          } else {
+            this.error.set(`Could not update status for category "${cat.categoryName}".`);
+          }
         },
       });
   }
@@ -248,16 +238,7 @@ export class CategoryManagementComponent {
       .subscribe({
         next: updated => {
           this.categories.update(list =>
-            list.map(c =>
-              c.categoryId === cat.categoryId
-                ? {
-                    ...c,
-                    categoryName: updated.categoryName,
-                    description: updated.description,
-                    isActive: updated.isActive,
-                  }
-                : c,
-            ),
+            list.map(c => (c.categoryId === cat.categoryId ? updated : c)),
           );
           this.editingCategoryId.set(null);
           this.success.set(`Saved changes to category "${updated.categoryName}".`);
@@ -266,16 +247,7 @@ export class CategoryManagementComponent {
           if (err instanceof HttpErrorResponse && err.error?.message) {
             this.error.set(err.error.message);
           } else {
-            // Update locally if offline
-            this.categories.update(list =>
-              list.map(c =>
-                c.categoryId === cat.categoryId
-                  ? { ...c, categoryName: name, description: desc, isActive: this.editActive() }
-                  : c,
-              ),
-            );
-            this.editingCategoryId.set(null);
-            this.success.set(`Saved changes to category "${name}".`);
+            this.error.set('Could not save category changes. Check your permissions and database connection.');
           }
         },
       });

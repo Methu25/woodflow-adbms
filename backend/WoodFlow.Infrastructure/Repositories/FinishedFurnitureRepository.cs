@@ -1,4 +1,5 @@
 using System.Data;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using WoodFlow.Application.DTOs;
 using WoodFlow.Application.Interfaces;
@@ -7,7 +8,9 @@ using WoodFlow.Domain;
 
 namespace WoodFlow.Infrastructure.Repositories;
 
-public sealed class FinishedFurnitureRepository(Database database) : IFinishedFurnitureRepository
+public sealed class FinishedFurnitureRepository(
+    Database database,
+    ILogger<FinishedFurnitureRepository>? logger = null) : IFinishedFurnitureRepository
 {
     private readonly SemaphoreSlim _schemaInitLock = new(1, 1);
     private bool _schemaInitialized;
@@ -19,6 +22,33 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
         try
         {
             if (_schemaInitialized) return;
+
+            const string existsSql = """
+                SELECT
+                    to_regclass('public.finished_furniture_categories') IS NOT NULL
+                    AND EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = 'public' AND table_name = 'finished_furniture' AND column_name = 'barcode'
+                    )
+                    AND EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = 'public' AND table_name = 'finished_furniture' AND column_name = 'workshop_status_label'
+                    )
+                    AND EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = 'public' AND table_name = 'showroom_stock_movements' AND column_name = 'notes'
+                    );
+                """;
+
+            await using (var existsCmd = new NpgsqlCommand(existsSql, connection))
+            {
+                if ((bool)(await existsCmd.ExecuteScalarAsync(ct))!)
+                {
+                    await SeedReferenceCatalogIfMissingAsync(connection, ct);
+                    _schemaInitialized = true;
+                    return;
+                }
+            }
 
             const string sql = """
                 CREATE TABLE IF NOT EXISTS public.finished_furniture_categories (
@@ -61,6 +91,11 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
             await SeedReferenceCatalogIfMissingAsync(connection, ct);
             _schemaInitialized = true;
         }
+        catch (Exception ex)
+        {
+            logger?.LogError(ex, "FinishedFurnitureRepository schema initialization failed.");
+            throw;
+        }
         finally
         {
             _schemaInitLock.Release();
@@ -69,20 +104,25 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
 
     private static async Task SeedReferenceCatalogIfMissingAsync(NpgsqlConnection connection, CancellationToken ct)
     {
-        const string seedCategories = """
-            INSERT INTO public.finished_furniture_categories (category_code, category_name, description, is_active, display_order) VALUES
-            ('CAT-01', 'Living Room', 'Lounge suites, 3-seater sofas, coffee tables & TV consoles', TRUE, 1),
-            ('CAT-02', 'Bedroom', 'King/queen teak beds, sliding wardrobes & dressing tables', TRUE, 2),
-            ('CAT-03', 'Dining Room', 'Solid teak 4/6/8-chair dining sets, buffets & sideboards', TRUE, 3),
-            ('CAT-04', 'Office', 'Executive desks, conference tables & bookcase cabinets', TRUE, 4),
-            ('CAT-05', 'Kids & Nursery', 'Compact study desks & bunk beds (Seasonal production)', FALSE, 5),
-            ('CAT-06', 'Verandah & Outdoor', 'Weather-resistant treated Burma teak garden & patio furniture', TRUE, 6)
-            ON CONFLICT (category_name) DO NOTHING;
-            """;
-
-        await using (var catCmd = new NpgsqlCommand(seedCategories, connection))
+        await using (var catCheckCmd = new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM public.finished_furniture_categories)", connection))
         {
-            await catCmd.ExecuteNonQueryAsync(ct);
+            var hasCategories = (bool)(await catCheckCmd.ExecuteScalarAsync(ct))!;
+            if (!hasCategories)
+            {
+                const string seedCategories = """
+                    INSERT INTO public.finished_furniture_categories (category_code, category_name, description, is_active, display_order) VALUES
+                    ('CAT-01', 'Living Room', 'Lounge suites, 3-seater sofas, coffee tables & TV consoles', TRUE, 1),
+                    ('CAT-02', 'Bedroom', 'King/queen teak beds, sliding wardrobes & dressing tables', TRUE, 2),
+                    ('CAT-03', 'Dining Room', 'Solid teak 4/6/8-chair dining sets, buffets & sideboards', TRUE, 3),
+                    ('CAT-04', 'Office', 'Executive desks, conference tables & bookcase cabinets', TRUE, 4),
+                    ('CAT-05', 'Kids & Nursery', 'Compact study desks & bunk beds (Seasonal production)', FALSE, 5),
+                    ('CAT-06', 'Verandah & Outdoor', 'Weather-resistant treated Burma teak garden & patio furniture', TRUE, 6)
+                    ON CONFLICT DO NOTHING;
+                    """;
+
+                await using var catCmd = new NpgsqlCommand(seedCategories, connection);
+                await catCmd.ExecuteNonQueryAsync(ct);
+            }
         }
 
         // Check if FF-LIV-001 exists; if not, seed the Figma showroom catalog items
@@ -278,6 +318,15 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
                 return new(Error: FinishedFurnitureWriteError.DuplicateSku, Message: $"SKU '{request.SkuCode}' is already registered.");
         }
 
+        await using (var dupBarcodeCmd = new NpgsqlCommand(
+            "SELECT EXISTS(SELECT 1 FROM public.finished_furniture WHERE barcode = @barcode)",
+            connection, transaction))
+        {
+            dupBarcodeCmd.Parameters.AddWithValue("barcode", request.Barcode);
+            if ((bool)(await dupBarcodeCmd.ExecuteScalarAsync(ct))!)
+                return new(Error: FinishedFurnitureWriteError.DuplicateBarcode, Message: $"Barcode '{request.Barcode}' is already assigned to another item.");
+        }
+
         const string insertSql = """
             INSERT INTO public.finished_furniture (
                 sku_code, barcode, item_name, category, primary_wood_type, retail_price,
@@ -355,6 +404,16 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
                 return new(Error: FinishedFurnitureWriteError.DuplicateSku, Message: $"SKU '{request.SkuCode}' is already used by another item.");
         }
 
+        await using (var dupBarcodeCmd = new NpgsqlCommand(
+            "SELECT EXISTS(SELECT 1 FROM public.finished_furniture WHERE barcode = @barcode AND product_id <> @id)",
+            connection, transaction))
+        {
+            dupBarcodeCmd.Parameters.AddWithValue("barcode", request.Barcode);
+            dupBarcodeCmd.Parameters.AddWithValue("id", productId);
+            if ((bool)(await dupBarcodeCmd.ExecuteScalarAsync(ct))!)
+                return new(Error: FinishedFurnitureWriteError.DuplicateBarcode, Message: $"Barcode '{request.Barcode}' is already assigned to another item.");
+        }
+
         const string updateSql = """
             UPDATE public.finished_furniture SET
                 sku_code = @sku,
@@ -369,7 +428,10 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
                 description_notes = @notes,
                 showroom_zone = @zone,
                 image_key = @imageKey,
-                is_active = @isActive
+                is_active = @isActive,
+                restock_requested = CASE WHEN @stock > @reorder THEN FALSE ELSE restock_requested END,
+                restock_requested_qty = CASE WHEN @stock > @reorder THEN 0 ELSE restock_requested_qty END,
+                workshop_status_label = CASE WHEN @stock > @reorder THEN NULL ELSE workshop_status_label END
             WHERE product_id = @id
             """;
 
@@ -453,7 +515,7 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
                 m.stock_after,
                 m.reference_id,
                 m.performed_by,
-                COALESCE(u.full_name, 'P Rejishanth'),
+                COALESCE(u.full_name, 'Showroom Staff'),
                 m.notes,
                 m.created_at
             FROM public.showroom_stock_movements m
@@ -520,9 +582,14 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
             return new(Error: FinishedFurnitureWriteError.InsufficientStock,
                 Message: $"Insufficient showroom stock for {item.SkuCode}. Available: {item.CurrentStock}, Requested deduction: {Math.Abs(request.QuantityChanged)}.");
 
-        await using (var updateCmd = new NpgsqlCommand(
-            "UPDATE public.finished_furniture SET current_stock = @after, restock_requested = CASE WHEN @after > min_reorder_level THEN FALSE ELSE restock_requested END WHERE product_id = @id",
-            connection, transaction))
+        await using (var updateCmd = new NpgsqlCommand("""
+            UPDATE public.finished_furniture
+            SET current_stock = @after,
+                restock_requested = CASE WHEN @after > min_reorder_level THEN FALSE ELSE restock_requested END,
+                restock_requested_qty = CASE WHEN @after > min_reorder_level THEN 0 ELSE restock_requested_qty END,
+                workshop_status_label = CASE WHEN @after > min_reorder_level THEN NULL ELSE workshop_status_label END
+            WHERE product_id = @id
+            """, connection, transaction))
         {
             updateCmd.Parameters.AddWithValue("after", newStock);
             updateCmd.Parameters.AddWithValue("id", item.ProductId);
@@ -597,9 +664,14 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
             if (variance != 0)
             {
                 adjustedCount++;
-                await using (var updateCmd = new NpgsqlCommand(
-                    "UPDATE public.finished_furniture SET current_stock = @physical WHERE product_id = @id",
-                    connection, transaction))
+                await using (var updateCmd = new NpgsqlCommand("""
+                    UPDATE public.finished_furniture
+                    SET current_stock = @physical,
+                        restock_requested = CASE WHEN @physical > min_reorder_level THEN FALSE ELSE restock_requested END,
+                        restock_requested_qty = CASE WHEN @physical > min_reorder_level THEN 0 ELSE restock_requested_qty END,
+                        workshop_status_label = CASE WHEN @physical > min_reorder_level THEN NULL ELSE workshop_status_label END
+                    WHERE product_id = @id
+                    """, connection, transaction))
                 {
                     updateCmd.Parameters.AddWithValue("physical", auditItem.PhysicalCount);
                     updateCmd.Parameters.AddWithValue("id", existing.ProductId);
@@ -699,8 +771,15 @@ public sealed class FinishedFurnitureRepository(Database database) : IFinishedFu
                 return new(Error: FinishedFurnitureWriteError.DuplicateCategory, Message: $"Category '{request.CategoryName}' already exists.");
         }
 
-        await using var countCmd = new NpgsqlCommand("SELECT count(*)::int + 1 FROM public.finished_furniture_categories", connection);
-        var nextNum = (int)(await countCmd.ExecuteScalarAsync(ct))!;
+        await using var nextCmd = new NpgsqlCommand("""
+            SELECT GREATEST(
+                COALESCE(MAX(category_id), 0),
+                COALESCE(MAX(display_order), 0),
+                COALESCE(MAX(NULLIF(regexp_replace(category_code, '[^0-9]', '', 'g'), '')::int), 0)
+            )::int + 1
+            FROM public.finished_furniture_categories
+            """, connection);
+        var nextNum = (int)(await nextCmd.ExecuteScalarAsync(ct))!;
         var code = $"CAT-{nextNum:D2}";
 
         const string insertSql = """

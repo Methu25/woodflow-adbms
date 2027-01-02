@@ -27,41 +27,56 @@ export class ShowroomCatalogComponent {
   readonly permissions = inject(PermissionsService);
 
   readonly items = signal<FinishedFurnitureItem[]>([]);
-  readonly totalSkus = signal<number>(24);
+  readonly totalSkus = signal<number>(0);
   readonly categoryCounts = signal<CategorySummaryCount[]>([]);
+  readonly categories = signal<string[]>(['All']);
   readonly selectedCategory = signal<string>('All');
   readonly searchQuery = signal<string>('');
   readonly globalSearchQuery = signal<string>('');
   readonly loading = signal<boolean>(false);
   readonly error = signal<string>('');
 
-  readonly categories: string[] = ['All', 'Living Room', 'Bedroom', 'Dining Room', 'Office'];
-
-  readonly navTabs = [
+  readonly navTabs = computed(() => [
     { label: '01 Showroom Catalog', route: '/inventory', exact: true },
     { label: '02 Add / Edit Item', route: '/inventory/add', exact: false },
     { label: '03 Stock Movements', route: '/inventory/movements', exact: false },
     { label: '04 Stock Audit', route: '/inventory/audit', exact: false },
     { label: '05 Categories', route: '/inventory/categories', exact: false },
-    { label: '06 Item Details & Tag', route: '/inventory/items/1001', exact: false },
+    { label: '06 Item Details & Tag', route: `/inventory/items/${this.service.defaultDetailsItemId()}`, exact: false },
     { label: '07 Low-Stock Alerts', route: '/inventory/alerts', exact: false },
-  ];
+  ]);
 
-  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'P Rejishanth');
+  readonly headerDate = this.service.headerDateLabel();
+  readonly headerTime = this.service.headerTimeLabel();
+  readonly lowStockAlertCount = this.service.lowStockAlertCount;
+
+  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'Showroom Staff');
   readonly userRoleSubtitle = computed(() =>
     this.auth.user()?.role === 'OWNER' ? 'Owner · Finished Stock Lead' : 'Finished Stock Lead',
   );
   readonly userInitials = computed(() => {
     const parts = this.userDisplayName().trim().split(/\s+/);
-    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'PR';
+    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'WF';
   });
 
-  readonly lowStockAlertCount = computed(() =>
-    this.items().filter(i => i.currentStock <= i.minReorderLevel).length || 6,
-  );
-
   constructor() {
+    this.loadCategories();
     this.loadCatalog();
+  }
+
+  private loadCategories(): void {
+    this.service
+      .listCategories()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: cats => {
+          const activeNames = cats.filter(c => c.isActive).map(c => c.categoryName);
+          this.categories.set(['All', ...Array.from(new Set(activeNames))]);
+        },
+        error: () => {
+          // Fallback to categories present in loaded catalog items
+        },
+      });
   }
 
   loadCatalog(): void {
@@ -76,8 +91,11 @@ export class ShowroomCatalogComponent {
       .subscribe({
         next: res => {
           this.items.set(res.items);
-          this.totalSkus.set(res.totalActiveSkus > 0 ? res.totalActiveSkus : 24);
+          this.totalSkus.set(res.totalActiveSkus);
           this.categoryCounts.set(res.categoryCounts);
+          if (this.categories().length <= 1 && res.categoryCounts.length > 0) {
+            this.categories.set(['All', ...res.categoryCounts.map(c => c.categoryName)]);
+          }
         },
         error: () => {
           this.error.set('Unable to load showroom catalog from the server.');

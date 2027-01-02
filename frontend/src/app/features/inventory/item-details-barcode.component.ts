@@ -1,4 +1,5 @@
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink, RouterLinkActive } from '@angular/router';
@@ -23,53 +24,6 @@ export interface SkuTriggerLogRow {
   reference: string;
 }
 
-const DEFAULT_SKU_TRIGGER_LOGS: SkuTriggerLogRow[] = [
-  {
-    movementCode: '#MOV-9048',
-    dateTimeLabel: '13 Nov 2026 · 10:42 AM',
-    triggerBadgeLabel: '● POS Sale (trg_pos_stock_deduct)',
-    triggerTone: 'pos',
-    deltaLabel: '- 2 Units',
-    isPositive: false,
-    isNeutral: false,
-    afterLabel: '8 Units',
-    reference: 'INV-2026-0892',
-  },
-  {
-    movementCode: '#MOV-8991',
-    dateTimeLabel: '08 Nov 2026 · 04:15 PM',
-    triggerBadgeLabel: '● Workshop Finishing In',
-    triggerTone: 'workshop',
-    deltaLabel: '+ 4 Units',
-    isPositive: true,
-    isNeutral: false,
-    afterLabel: '10 Units',
-    reference: 'PROD-JOB-132',
-  },
-  {
-    movementCode: '#MOV-8914',
-    dateTimeLabel: '03 Nov 2026 · 01:20 PM',
-    triggerBadgeLabel: '● POS Sale (trg_pos_stock_deduct)',
-    triggerTone: 'pos',
-    deltaLabel: '- 1 Unit',
-    isPositive: false,
-    isNeutral: false,
-    afterLabel: '6 Units',
-    reference: 'INV-2026-0841',
-  },
-  {
-    movementCode: '#MOV-8850',
-    dateTimeLabel: '01 Nov 2026 · 09:00 AM',
-    triggerBadgeLabel: '● Physical Audit Verified',
-    triggerTone: 'audit',
-    deltaLabel: '0 Units',
-    isPositive: false,
-    isNeutral: true,
-    afterLabel: '7 Units',
-    reference: 'AUD-NOV-01',
-  },
-];
-
 @Component({
   selector: 'app-item-details-barcode',
   standalone: true,
@@ -86,8 +40,10 @@ export class ItemDetailsBarcodeComponent {
   readonly permissions = inject(PermissionsService);
 
   readonly item = signal<FinishedFurnitureItem | null>(null);
-  readonly triggerLogs = signal<SkuTriggerLogRow[]>([...DEFAULT_SKU_TRIGGER_LOGS]);
+  readonly triggerLogs = signal<SkuTriggerLogRow[]>([]);
   readonly loading = signal<boolean>(false);
+  readonly deleting = signal<boolean>(false);
+  readonly error = signal<string>('');
 
   // 38 barcode bar widths/heights matching Figma frame 18:1693
   readonly barcodeBars: { width: number; tall: boolean }[] = [
@@ -131,61 +87,63 @@ export class ItemDetailsBarcodeComponent {
     { width: 2, tall: true },
   ];
 
-  readonly navTabs = [
+  readonly navTabs = computed(() => [
     { label: '01 Showroom Catalog', route: '/inventory', exact: true },
     { label: '02 Add / Edit Item', route: '/inventory/add', exact: false },
     { label: '03 Stock Movements', route: '/inventory/movements', exact: false },
     { label: '04 Stock Audit', route: '/inventory/audit', exact: false },
     { label: '05 Categories', route: '/inventory/categories', exact: false },
-    { label: '06 Item Details & Tag', route: '/inventory/items/1001', exact: false },
+    { label: '06 Item Details & Tag', route: `/inventory/items/${this.item()?.productId ?? this.service.defaultDetailsItemId()}`, exact: false },
     { label: '07 Low-Stock Alerts', route: '/inventory/alerts', exact: false },
-  ];
+  ]);
 
-  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'P Rejishanth');
+  readonly headerDate = this.service.headerDateLabel();
+  readonly headerTime = this.service.headerTimeLabel();
+  readonly lowStockAlertCount = this.service.lowStockAlertCount;
+
+  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'Showroom Staff');
   readonly userRoleSubtitle = computed(() =>
     this.auth.user()?.role === 'OWNER' ? 'Owner · Finished Stock Lead' : 'Finished Stock Lead',
   );
   readonly userInitials = computed(() => {
     const parts = this.userDisplayName().trim().split(/\s+/);
-    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'PR';
+    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'WF';
   });
 
-  readonly displayProductId = computed(() => {
-    const current = this.item();
-    if (!current) return 1001;
-    return current.productId < 1000 ? 1000 + current.productId : current.productId;
-  });
+  readonly displayProductId = computed(() => this.item()?.productId ?? 0);
 
-  readonly displayTitle = computed(() => {
+  readonly displayTitle = computed(() => this.item()?.itemName ?? 'Loading item...');
+
+  readonly stockStatusBadgeText = computed(() => {
     const current = this.item();
-    if (!current) return 'Aurelia 3-Piece Teak Lounge Suite';
-    return current.skuCode === 'FF-LIV-001'
-      ? 'Aurelia 3-Piece Teak Lounge Suite'
-      : current.itemName;
+    if (!current) return 'Loading...';
+    if (current.currentStock <= 0) return 'Out of Stock (0)';
+    if (current.currentStock <= current.minReorderLevel) return `Low Stock (${current.currentStock})`;
+    return `In Stock (${current.currentStock})`;
   });
 
   readonly formattedBarcodeSpaced = computed(() => {
-    const raw = (this.item()?.barcode || '8901245001928').replace(/\s+/g, '');
+    const raw = (this.item()?.barcode || '').replace(/\s+/g, '');
     if (raw.length === 13) {
       return `${raw[0]} ${raw.slice(1, 7)} ${raw.slice(7)}`;
     }
-    return '8 901245 001928';
+    return raw || '—';
   });
 
   readonly formattedPriceWithCents = computed(() => {
-    const price = this.item()?.retailPrice ?? 145000;
+    const price = this.item()?.retailPrice ?? 0;
     return 'Rs. ' + price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   });
 
   readonly formattedPriceShort = computed(() => {
-    const price = this.item()?.retailPrice ?? 145000;
+    const price = this.item()?.retailPrice ?? 0;
     return 'Rs. ' + Math.round(price).toLocaleString('en-US');
   });
 
   readonly totalFloorValueLabel = computed(() => {
     const current = this.item();
-    const stock = current?.currentStock ?? 8;
-    const price = current?.retailPrice ?? 145000;
+    const stock = current?.currentStock ?? 0;
+    const price = current?.retailPrice ?? 0;
     const total = stock * price;
     if (total >= 1000000) {
       return `Rs. ${(total / 1000000).toFixed(2)}M`;
@@ -195,8 +153,8 @@ export class ItemDetailsBarcodeComponent {
 
   readonly reorderBufferLabel = computed(() => {
     const current = this.item();
-    const stock = current?.currentStock ?? 8;
-    const min = current?.minReorderLevel ?? 4;
+    const stock = current?.currentStock ?? 0;
+    const min = current?.minReorderLevel ?? 0;
     const diff = stock - min;
     if (diff > 0) return `Buffer: +${diff} Units Safe`;
     if (diff === 0) return 'At Reorder Threshold';
@@ -205,28 +163,59 @@ export class ItemDetailsBarcodeComponent {
 
   constructor() {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
-      const rawId = Number(params.get('id')) || 1001;
-      this.loadItemDetails(rawId);
+      const rawId = Number(params.get('id'));
+      this.loadItemDetails(Number.isInteger(rawId) && rawId > 0 ? rawId : null);
     });
   }
 
-  loadItemDetails(idParam: number): void {
+  loadItemDetails(idParam: number | null): void {
     this.loading.set(true);
+    this.error.set('');
+    if (idParam !== null) {
+      this.service
+        .getById(idParam)
+        .pipe(
+          takeUntilDestroyed(this.destroyRef),
+          finalize(() => this.loading.set(false)),
+        )
+        .subscribe({
+          next: match => {
+            this.item.set(match);
+            this.loadSkuMovements(match);
+          },
+          error: () => {
+            this.loadFirstCatalogItemFallback(idParam);
+          },
+        });
+      return;
+    }
+    this.loadFirstCatalogItemFallback(null);
+  }
+
+  private loadFirstCatalogItemFallback(requestedId: number | null): void {
     this.service
       .listCatalog('All', '')
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
-      .subscribe(res => {
-        const match =
-          res.items.find(i => i.productId === idParam || 1000 + i.productId === idParam) ??
-          res.items.find(i => i.skuCode === 'FF-LIV-001') ??
-          res.items[0];
-        if (match) {
-          this.item.set(match);
-          this.loadSkuMovements(match);
-        }
+      .subscribe({
+        next: res => {
+          const match =
+            (requestedId !== null ? res.items.find(i => i.productId === requestedId) : undefined) ??
+            res.items[0];
+          if (match) {
+            this.item.set(match);
+            this.loadSkuMovements(match);
+          } else {
+            this.item.set(null);
+            this.triggerLogs.set([]);
+            this.error.set('No active finished furniture items found in the showroom catalog.');
+          }
+        },
+        error: () => {
+          this.error.set('Unable to load item details from the server.');
+        },
       });
   }
 
@@ -234,16 +223,13 @@ export class ItemDetailsBarcodeComponent {
     this.service
       .listMovements(target.productId, 'ALL')
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(res => {
-        if (res.movements.length >= 3) {
-          const mapped: SkuTriggerLogRow[] = res.movements.slice(0, 4).map(m => this.mapMovementToTriggerRow(m));
-          if (mapped.length < 4) {
-            mapped.push(DEFAULT_SKU_TRIGGER_LOGS[3]);
-          }
-          this.triggerLogs.set(mapped);
-        } else {
-          this.triggerLogs.set([...DEFAULT_SKU_TRIGGER_LOGS]);
-        }
+      .subscribe({
+        next: res => {
+          this.triggerLogs.set(res.movements.slice(0, 10).map(m => this.mapMovementToTriggerRow(m)));
+        },
+        error: () => {
+          this.triggerLogs.set([]);
+        },
       });
   }
 
@@ -290,8 +276,39 @@ export class ItemDetailsBarcodeComponent {
   }
 
   editItemSpecs(): void {
-    const id = this.item()?.productId ?? 1001;
+    const id = this.item()?.productId;
+    if (!id) return;
     void this.router.navigate(['/inventory/edit', id]);
+  }
+
+  deactivateItem(): void {
+    const current = this.item();
+    if (!current || this.deleting() || !this.permissions.has('inventory.delete')) return;
+    const confirmed = window.confirm(
+      `Deactivate "${current.itemName}" (${current.skuCode}) from the active showroom catalog? Historical stock and POS records will be preserved.`,
+    );
+    if (!confirmed) return;
+
+    this.deleting.set(true);
+    this.error.set('');
+    this.service
+      .deleteItem(current.productId)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.deleting.set(false)),
+      )
+      .subscribe({
+        next: () => {
+          void this.router.navigate(['/inventory']);
+        },
+        error: (err: unknown) => {
+          if (err instanceof HttpErrorResponse && err.error?.message) {
+            this.error.set(err.error.message);
+          } else {
+            this.error.set('Could not deactivate this furniture item. Check your permissions.');
+          }
+        },
+      });
   }
 
   quickAuditCount(): void {

@@ -258,6 +258,79 @@ public sealed class PosCounterTests
         Assert.Equal(0m, tillEnd.CashSalesAmount);
     }
 
+    [Theory]
+    [InlineData("POS_INVOICE_VOIDED", "VOIDED", 282150)]
+    [InlineData("POS_INVOICE_REFUNDED", "REFUNDED", 130500)]
+    public void PosVoidAndRefundAuditSnapshotsExposeOnlyApprovedFieldsWithoutReason(
+        string action,
+        string status,
+        decimal refundAmount)
+    {
+        var oldJson = System.Text.Json.JsonSerializer.Serialize(new { status = "PAID", totalAmount = 282150m });
+        var newJson = System.Text.Json.JsonSerializer.Serialize(new { status, refundAmount, restoredUnits = 1 });
+        var historicalWithReason = System.Text.Json.JsonSerializer.Serialize(new { status, refundAmount, reason = "Customer private note", restoredUnits = 1 });
+
+        var oldApproved = WoodFlow.Infrastructure.Repositories.AuditLogsRepository.ApprovedValues("showroom_invoices", oldJson, action)!;
+        Assert.Equal("PAID", oldApproved["status"]);
+        Assert.Equal("282150", oldApproved["totalAmount"]);
+        Assert.False(oldApproved.ContainsKey("reason"));
+
+        var newApproved = WoodFlow.Infrastructure.Repositories.AuditLogsRepository.ApprovedValues("showroom_invoices", newJson, action)!;
+        Assert.Equal(status, newApproved["status"]);
+        Assert.Equal(refundAmount.ToString("0"), newApproved["refundAmount"]);
+        Assert.Equal("1", newApproved["restoredUnits"]);
+        Assert.False(newApproved.ContainsKey("reason"));
+
+        var legacyApproved = WoodFlow.Infrastructure.Repositories.AuditLogsRepository.ApprovedValues("showroom_invoices", historicalWithReason, action)!;
+        Assert.Equal(3, legacyApproved.Count);
+        Assert.False(legacyApproved.ContainsKey("reason"));
+    }
+
+    [Fact]
+    public async Task PosPdfReceiptAndZReportEndpointsEnforcePermissionsAndReturnValidPdf()
+    {
+        await using var factory = new PosFactory();
+        using var anon = factory.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/pos/invoices/1/receipt.pdf")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/pos/till/z-report.pdf")).StatusCode);
+
+        using var assistant = factory.Client();
+        await Login(assistant, "assistant");
+        Assert.Equal(HttpStatusCode.Forbidden, (await assistant.GetAsync("/api/pos/till/z-report.pdf")).StatusCode);
+
+        using var owner = factory.Client();
+        await Login(owner, "owner");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync("/api/pos/invoices/99999/receipt.pdf")).StatusCode);
+
+        var saleResp = await Send(owner, HttpMethod.Post, "/api/pos/invoices", new CreatePosInvoiceRequest(
+            CustomerId: 1,
+            Items: [new CreatePosInvoiceItemRequest(1, 1)],
+            PaymentMode: "CASH",
+            PaymentReference: null,
+            CashReceived: 50000m,
+            DiscountCode: null,
+            DiscountPercent: 0m,
+            DiscountAmount: 0m));
+        Assert.Equal(HttpStatusCode.Created, saleResp.StatusCode);
+        var created = (await saleResp.Content.ReadFromJsonAsync<PosInvoiceDto>())!;
+
+        var receiptPdfResp = await owner.GetAsync($"/api/pos/invoices/{created.InvoiceId}/receipt.pdf");
+        Assert.Equal(HttpStatusCode.OK, receiptPdfResp.StatusCode);
+        Assert.Equal("application/pdf", receiptPdfResp.Content.Headers.ContentType?.MediaType);
+        var receiptText = System.Text.Encoding.ASCII.GetString(await receiptPdfResp.Content.ReadAsByteArrayAsync());
+        Assert.StartsWith("%PDF-1.4", receiptText);
+        Assert.Contains("%%EOF", receiptText);
+        Assert.Contains(created.InvoiceNumber, receiptText);
+
+        var zReportResp = await owner.GetAsync("/api/pos/till/z-report.pdf");
+        Assert.Equal(HttpStatusCode.OK, zReportResp.StatusCode);
+        Assert.Equal("application/pdf", zReportResp.Content.Headers.ContentType?.MediaType);
+        var zReportText = System.Text.Encoding.ASCII.GetString(await zReportResp.Content.ReadAsByteArrayAsync());
+        Assert.StartsWith("%PDF-1.4", zReportText);
+        Assert.Contains("%%EOF", zReportText);
+    }
+
     [Fact]
     public async Task PosContextReturnsActiveCustomOrdersAndSupportsRetailAdvanceCheckout()
     {
@@ -913,17 +986,18 @@ public sealed class PosCounterTests
             if (invResult.Error != PosWriteError.None || invResult.Data is null)
                 return Task.FromResult(new PosWriteResult<PosInstallmentWriteRecord>(Error: invResult.Error, Message: invResult.Message));
 
+            var invoice = invResult.Data;
             var breakdown = WoodFlow.Application.Services.InstallmentPlanCalculator.Calculate(
                 inst.OriginalBillTotal, inst.ChargeType, inst.ChargeValue, 50m,
                 inst.InitialPaymentAmount, inst.InstallmentCount, inst.CollectionOption,
                 inst.CompletionDiscountPercent ?? 0m);
             var agId = _installmentsByIdem.Count + 1;
             var agNo = $"INST-20261231-{agId:D4}";
-            var invIdx = _invoices.FindIndex(i => i.InvoiceId == invResult.Data.InvoiceId);
+            var invIdx = _invoices.FindIndex(i => i.InvoiceId == invoice.InvoiceId);
             if (invIdx >= 0)
             {
-                _invoices[invIdx] = _invoices[invIdx] with { LinkedInstallmentAgreementNumber = agNo, DeliveryConfirmed = false };
-                invResult = new(_invoices[invIdx]);
+                invoice = _invoices[invIdx] with { LinkedInstallmentAgreementNumber = agNo, DeliveryConfirmed = false };
+                _invoices[invIdx] = invoice;
             }
             var schedule = inst.DueDates.Select((d, i) => new InstallmentScheduleItemDto(
                 ScheduleItemId: i + 1,
@@ -942,13 +1016,13 @@ public sealed class PosCounterTests
                 AgreementNumber: agNo,
                 SourceType: "RETAIL_ORDER",
                 OrderId: 0,
-                OrderNumber: invResult.Data.InvoiceNumber,
+                OrderNumber: invoice.InvoiceNumber,
                 QuotationId: 0,
-                QuotationNumber: invResult.Data.InvoiceNumber,
+                QuotationNumber: invoice.InvoiceNumber,
                 CustomerId: inst.CustomerId,
-                CustomerName: invResult.Data.CustomerName,
-                CustomerPhone: invResult.Data.CustomerPhone,
-                CustomerWhatsapp: invResult.Data.CustomerPhone,
+                CustomerName: invoice.CustomerName,
+                CustomerPhone: invoice.CustomerPhone,
+                CustomerWhatsapp: invoice.CustomerPhone,
                 IsTrustedCustomer: true,
                 GuarantorName: inst.GuarantorName,
                 GuarantorPhone: inst.GuarantorPhone,
@@ -987,18 +1061,18 @@ public sealed class PosCounterTests
                 CreatedAt: DateTimeOffset.UtcNow,
                 Schedule: schedule,
                 Payments: [],
-                RetailInvoiceId: invResult.Data.InvoiceId,
-                OrderReference: invResult.Data.InvoiceNumber);
+                RetailInvoiceId: invoice.InvoiceId,
+                OrderReference: invoice.InvoiceNumber);
 
             var receipt = new CustomOrderPaymentReceiptDto(
-                agId, invResult.Data.InvoiceNumber, 0, invResult.Data.InvoiceNumber, 0, invResult.Data.InvoiceNumber,
-                invResult.Data.CustomerName, invResult.Data.CustomerPhone, invResult.Data.CustomerPhone,
+                agId, invoice.InvoiceNumber, 0, invoice.InvoiceNumber, 0, invoice.InvoiceNumber,
+                invoice.CustomerName, invoice.CustomerPhone, invoice.CustomerPhone,
                 breakdown.FinalInstallmentTotal, breakdown.InitialPaymentAmount, breakdown.RemainingAfterInitial,
                 checkout.PaymentMode, "ADVANCE_DEPOSIT", "SUCCEEDED", "PAID", checkout.PaymentReference,
                 DateTimeOffset.UtcNow, actorId, actorName, false, null, null, null, null, null,
                 "READY", null, null, false, "INSTALLMENTS");
 
-            var written = new PosInstallmentWriteRecord(invResult.Data, agreement, receipt, false);
+            var written = new PosInstallmentWriteRecord(invoice, agreement, receipt, false);
             if (!string.IsNullOrWhiteSpace(checkout.IdempotencyKey))
                 _installmentsByIdem[checkout.IdempotencyKey] = written;
             return Task.FromResult(new PosWriteResult<PosInstallmentWriteRecord>(written));

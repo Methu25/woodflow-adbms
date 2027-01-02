@@ -24,6 +24,7 @@ public class WorkshopCarpentryController : ControllerBase
         int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id > 0 ? id : null;
 
     [HttpGet("jobs")]
+    [Authorize(Policy = "production.view")]
     public async Task<ActionResult<IReadOnlyList<ProductionJobSummaryDto>>> GetJobs(
         [FromQuery] string? stage,
         [FromQuery] string? timberType,
@@ -34,6 +35,7 @@ public class WorkshopCarpentryController : ControllerBase
     }
 
     [HttpGet("jobs/{id:int}")]
+    [Authorize(Policy = "production.view")]
     public async Task<ActionResult<ProductionJobSummaryDto>> GetJobById(int id)
     {
         var job = await _carpentryService.GetJobByIdAsync(id);
@@ -42,6 +44,7 @@ public class WorkshopCarpentryController : ControllerBase
     }
 
     [HttpPost("jobs")]
+    [Authorize(Policy = "production.create")]
     public async Task<ActionResult<ProductionJobSummaryDto>> CreateJob([FromBody] CreateJobTicketRequest request)
     {
         if (ActorId is not int actorId)
@@ -57,6 +60,7 @@ public class WorkshopCarpentryController : ControllerBase
     }
 
     [HttpPut("jobs/{id:int}/design-signoff")]
+    [Authorize(Policy = "production.edit")]
     public async Task<ActionResult<ProductionJobSummaryDto>> ApproveDesign(int id, [FromBody] ApproveDesignRequest request)
     {
         if (ActorId is not int actorId) return Forbid();
@@ -66,6 +70,7 @@ public class WorkshopCarpentryController : ControllerBase
     }
 
     [HttpPut("jobs/{id:int}/assign-carpenter")]
+    [Authorize(Policy = "production.edit")]
     public async Task<ActionResult<ProductionJobSummaryDto>> AssignCarpenter(int id, [FromBody] AssignCarpenterRequest request)
     {
         if (request.CarpenterId <= 0) return BadRequest(new { message = "Valid craftsman ID required." });
@@ -74,6 +79,7 @@ public class WorkshopCarpentryController : ControllerBase
     }
 
     [HttpPut("jobs/{id:int}/checklist")]
+    [Authorize(Policy = "production.edit")]
     public async Task<ActionResult<ProductionJobSummaryDto>> UpdateChecklist(int id, [FromBody] FrameworkChecklistRequest request)
     {
         var updated = await _carpentryService.UpdateChecklistAsync(id, request);
@@ -81,6 +87,7 @@ public class WorkshopCarpentryController : ControllerBase
     }
 
     [HttpPut("jobs/{id:int}/framework-complete")]
+    [Authorize(Policy = "production.edit")]
     public async Task<ActionResult<ProductionJobSummaryDto>> CompleteFramework(int id, [FromBody] CompleteFrameworkRequest request)
     {
         if (ActorId is not int actorId) return Forbid();
@@ -97,6 +104,7 @@ public class WorkshopCarpentryController : ControllerBase
     }
 
     [HttpGet("jobs/{id:int}/history")]
+    [Authorize(Policy = "production.view")]
     public async Task<ActionResult<IReadOnlyList<JobStageHistoryDto>>> GetJobHistory(int id)
     {
         var history = await _carpentryService.GetJobHistoryAsync(id);
@@ -104,6 +112,7 @@ public class WorkshopCarpentryController : ControllerBase
     }
 
     [HttpGet("craftsmen")]
+    [Authorize(Policy = "production.view")]
     public async Task<ActionResult<IReadOnlyList<CraftsmanOptionDto>>> GetCraftsmen()
     {
         var craftsmen = await _carpentryService.GetCraftsmenAsync();

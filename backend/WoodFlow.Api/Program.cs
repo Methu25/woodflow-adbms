@@ -63,6 +63,8 @@ builder.Services.AddSingleton<AnalyticsService>();
 builder.Services.AddScoped<IWorkshopCarpentryService, WorkshopCarpentryService>();
 builder.Services.AddSingleton<IOrderTrackingRepository, OrderTrackingRepository>();
 builder.Services.AddScoped<IOrderTrackingService, OrderTrackingService>();
+builder.Services.AddSingleton<IFinishingRepository, FinishingRepository>();
+builder.Services.AddScoped<IFinishingService, FinishingService>();
 builder.Services.AddScoped<AccountCookieEvents>();
 builder.Services.AddAntiforgery(options =>
 {

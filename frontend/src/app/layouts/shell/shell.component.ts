@@ -37,8 +37,12 @@ import { PermissionsService } from '../../core/auth/permissions.service';
               <!-- Hidden when user lacks view permission -->
             } @else if (item.icon === 'finance') {
               <a routerLink="/finance" routerLinkActive="active" ariaCurrentWhenActive="page"><img src="/assets/navigation/finance.svg" alt="" />{{ item.label }}</a>
-            } @else if (item.icon === 'production') {
+            } @else if (item.icon === 'production' && permissions.has('production.view')) {
               <a routerLink="/production" routerLinkActive="active" ariaCurrentWhenActive="page"><img src="/assets/navigation/production.svg" alt="" />{{ item.label }}</a>
+            } @else if (item.icon === 'finishing' && permissions.has('production.view')) {
+              <a routerLink="/finishing" routerLinkActive="active" ariaCurrentWhenActive="page"><img src="/assets/navigation/production.svg" alt="" />{{ item.label }}</a>
+            } @else if (item.icon === 'production' || item.icon === 'finishing') {
+              <!-- Hidden when user lacks production.view permission -->
             } @else {
             <button class="menu-item" type="button" disabled [title]="item.label + ' is not available yet'"><img [src]="'/assets/navigation/' + item.icon + '.svg'" alt="" />{{ item.label }}</button>
             }
@@ -62,6 +66,7 @@ export class ShellComponent {
     { label: 'Installment Payments', icon: 'installments', ownerOnly: false },
     { label: 'Full Payments', icon: 'full_payments', ownerOnly: false },
     { label: 'Production', icon: 'production', ownerOnly: false },
+    { label: 'Finishing & Delivery', icon: 'finishing', ownerOnly: false },
     { label: 'Finance', icon: 'finance', ownerOnly: false },
     { label: 'Employees', icon: 'employees', ownerOnly: false },
     { label: 'Users & Roles', icon: 'users', ownerOnly: true },

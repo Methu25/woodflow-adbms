@@ -486,4 +486,18 @@ export class PosCounterService {
       timeout(12000),
     );
   }
+
+  downloadInvoiceReceiptPdf(invoiceId: number): Observable<Blob> {
+    return this.http
+      .get(`${this.baseUrl}/invoices/${invoiceId}/receipt.pdf`, { responseType: 'blob' })
+      .pipe(timeout(15000));
+  }
+
+  downloadTillZReportPdf(date?: string): Observable<Blob> {
+    const params: Record<string, string> = {};
+    if (date?.trim()) params['date'] = date.trim();
+    return this.http
+      .get(`${this.baseUrl}/till/z-report.pdf`, { params, responseType: 'blob' })
+      .pipe(timeout(15000));
+  }
 }

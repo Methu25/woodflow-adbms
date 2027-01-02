@@ -232,6 +232,27 @@ export class TillClosingComponent {
     window.print();
   }
 
+  downloadZReportPdf(): void {
+    this.errorMessage.set('');
+    const sessionDate = this.summary()?.sessionDate;
+    this.posService
+      .downloadTillZReportPdf(sessionDate)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: blob => {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${this.summary()?.zReportNumber || 'z-report'}.pdf`;
+          a.click();
+          URL.revokeObjectURL(url);
+        },
+        error: err => {
+          this.errorMessage.set(err?.error?.message || 'Unable to download Z-Report PDF.');
+        },
+      });
+  }
+
   formatCurrency(amount: number): string {
     return (
       'Rs. ' +

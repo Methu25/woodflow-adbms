@@ -426,6 +426,7 @@
             <h3>Receipt {{ r.receiptNumber }}</h3>
           </div>
           <div class="header-actions">
+            <button type="button" (click)="downloadPdf(r.depositId, r.receiptNumber)">Download PDF</button>
             <button type="button" (click)="printPage()">Print</button>
             <button type="button" class="primary" (click)="activeReceipt.set(null)">Close</button>
           </div>

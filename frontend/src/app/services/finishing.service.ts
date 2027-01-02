@@ -1,6 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, switchMap } from 'rxjs';
+import { API_URL } from '../core/api-url.token';
+import { AuthService } from '../core/auth/auth.service';
 
 export interface KanbanJob {
   jobId: number;
@@ -22,8 +24,9 @@ export interface KanbanJob {
 
 @Injectable({ providedIn: 'root' })
 export class FinishingService {
-  private http = inject(HttpClient);
-  private baseUrl = 'https://localhost:5001/api'; // Update to your API port
+  private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
+  private readonly baseUrl = inject(API_URL);
 
   getKanban(): Observable<KanbanJob[]> {
     return this.http.get<KanbanJob[]>(`${this.baseUrl}/WorkshopFinishing/kanban`);
@@ -36,8 +39,10 @@ export class FinishingService {
     status: string;
     notes?: string;
     qcPassed?: boolean;
-  }): Observable<any> {
-    return this.http.post(`${this.baseUrl}/WorkshopFinishing/advance`, payload);
+  }): Observable<{ message: string }> {
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() => this.http.post<{ message: string }>(`${this.baseUrl}/WorkshopFinishing/advance`, payload)),
+    );
   }
 
   scheduleDelivery(payload: {
@@ -48,13 +53,19 @@ export class FinishingService {
     driverName: string;
     lorryNumber?: string;
     balanceDue: number;
-  }): Observable<any> {
-    return this.http.post(`${this.baseUrl}/Delivery/schedule`, payload);
+  }): Observable<{ deliveryId: number; message: string }> {
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() => this.http.post<{ deliveryId: number; message: string }>(`${this.baseUrl}/Delivery/schedule`, payload)),
+    );
   }
 
-  completeDelivery(jobId: number, finalBalanceCollected: boolean): Observable<any> {
-    return this.http.put(`${this.baseUrl}/Delivery/${jobId}/complete`, {
-      finalBalanceCollected,
-    });
+  completeDelivery(jobId: number, finalBalanceCollected: boolean): Observable<{ message: string }> {
+    return this.auth.refreshCsrf().pipe(
+      switchMap(() =>
+        this.http.put<{ message: string }>(`${this.baseUrl}/Delivery/${jobId}/complete`, {
+          finalBalanceCollected,
+        }),
+      ),
+    );
   }
 }

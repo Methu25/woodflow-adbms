@@ -232,6 +232,29 @@ public sealed class FullPaymentsTests
         Assert.Equal(HttpStatusCode.Conflict, deliverDup.StatusCode);
     }
 
+    [Fact]
+    public async Task FullPaymentReceiptPdfEnforcesPermissionAndReturnsValidPdf()
+    {
+        await using var factory = new FullPaymentsFactory();
+        using var anon = factory.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/full-payments/CUSTOM_ORDER/10/receipt.pdf")).StatusCode);
+
+        using var assistant = factory.Client();
+        await Login(assistant, "assistant");
+        Assert.Equal(HttpStatusCode.Forbidden, (await assistant.GetAsync("/api/full-payments/CUSTOM_ORDER/10/receipt.pdf")).StatusCode);
+
+        using var owner = factory.Client();
+        await Login(owner, "owner");
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync("/api/full-payments/CUSTOM_ORDER/99999/receipt.pdf")).StatusCode);
+
+        var pdfResp = await owner.GetAsync("/api/full-payments/CUSTOM_ORDER/10/receipt.pdf");
+        Assert.Equal(HttpStatusCode.OK, pdfResp.StatusCode);
+        Assert.Equal("application/pdf", pdfResp.Content.Headers.ContentType?.MediaType);
+        var pdfText = System.Text.Encoding.ASCII.GetString(await pdfResp.Content.ReadAsByteArrayAsync());
+        Assert.StartsWith("%PDF-1.4", pdfText);
+        Assert.Contains("%%EOF", pdfText);
+    }
+
     private sealed class FullPaymentsFactory : WebApplicationFactory<Program>
     {
         private readonly AuthApiTests.MemoryUsers _users = new(Password);

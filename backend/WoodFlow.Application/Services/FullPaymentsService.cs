@@ -14,6 +14,22 @@ public sealed class FullPaymentsService(
     public Task<UniversalFullPaymentOrderDetailDto?> GetOrderDetailAsync(string sourceType, int sourceId, CancellationToken ct) =>
         repository.GetOrderDetailAsync(sourceType, sourceId, ct);
 
+    public async Task<(byte[] PdfBytes, string FileName)?> GenerateOrderReceiptPdfAsync(
+        string sourceType,
+        int sourceId,
+        int? depositId,
+        CancellationToken ct)
+    {
+        var detail = await repository.GetOrderDetailAsync(sourceType, sourceId, ct);
+        if (detail is null) return null;
+
+        var specific = depositId.HasValue
+            ? detail.Payments.FirstOrDefault(p => p.DepositId == depositId.Value)
+            : null;
+        var filePrefix = specific?.ReceiptNumber ?? detail.OrderNumber;
+        return (PosPdfDocumentGenerator.BuildFullPaymentReceiptPdf(detail, specific), $"{filePrefix}-receipt.pdf");
+    }
+
     public async Task<CustomOrderPaymentResult<FullPaymentConfirmationDto>> RecordCustomOrderRemainingPaymentAsync(
         int actorId,
         string actorName,

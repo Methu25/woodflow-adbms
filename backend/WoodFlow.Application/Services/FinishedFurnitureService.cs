@@ -6,7 +6,19 @@ namespace WoodFlow.Application.Services;
 
 public sealed class FinishedFurnitureService(IFinishedFurnitureRepository repository)
 {
-    public static FinishedFurnitureDto MapItem(FinishedFurnitureItem item)
+    private static readonly HashSet<string> AllowedMovementTypes = new(StringComparer.Ordinal)
+    {
+        "SHOWROOM_INTAKE",
+        "POS_SALE",
+        "WORKSHOP_COMPLETED",
+        "STOCK_CORRECTION",
+        "CUSTOM_DELIVERY",
+        "SHOWROOM_RETURN"
+    };
+
+    public static FinishedFurnitureDto MapItem(
+        FinishedFurnitureItem item,
+        IReadOnlyDictionary<string, string>? categoryCodeLookup = null)
     {
         var status = item.CurrentStock <= 0
             ? "OUT_OF_STOCK"
@@ -14,23 +26,27 @@ public sealed class FinishedFurnitureService(IFinishedFurnitureRepository reposi
                 ? "LOW_STOCK"
                 : "IN_STOCK";
 
-        var categoryCode = item.Category switch
-        {
-            "Living Room" or "Sofa" => "CAT-01",
-            "Bedroom" or "Bed" or "Wardrobe" => "CAT-02",
-            "Dining Room" or "Dining Set" => "CAT-03",
-            "Office" or "Office & Study" => "CAT-04",
-            "Kids & Nursery" => "CAT-05",
-            "Verandah & Outdoor" => "CAT-06",
-            _ => "CAT-01"
-        };
+        var normalizedCategory = NormalizeCategoryName(item.Category);
+        var categoryCode = categoryCodeLookup is not null &&
+                           categoryCodeLookup.TryGetValue(normalizedCategory, out var mappedCode)
+            ? mappedCode
+            : normalizedCategory switch
+            {
+                "Living Room" => "CAT-01",
+                "Bedroom" => "CAT-02",
+                "Dining Room" => "CAT-03",
+                "Office" => "CAT-04",
+                "Kids & Nursery" => "CAT-05",
+                "Verandah & Outdoor" => "CAT-06",
+                _ => "CAT-00"
+            };
 
         return new FinishedFurnitureDto(
             item.ProductId,
             item.SkuCode,
             item.Barcode,
             item.ItemName,
-            NormalizeCategoryName(item.Category),
+            normalizedCategory,
             categoryCode,
             item.PrimaryWoodType,
             item.RetailPrice,
@@ -58,10 +74,24 @@ public sealed class FinishedFurnitureService(IFinishedFurnitureRepository reposi
         _ => category
     };
 
+    private async Task<IReadOnlyDictionary<string, string>> GetCategoryCodeLookupAsync(CancellationToken ct)
+    {
+        var categories = await repository.ListCategoriesAsync(ct);
+        var lookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var cat in categories)
+        {
+            var key = NormalizeCategoryName(cat.CategoryName);
+            lookup.TryAdd(key, cat.CategoryCode);
+            lookup.TryAdd(cat.CategoryName, cat.CategoryCode);
+        }
+        return lookup;
+    }
+
     public async Task<FinishedCatalogResponseDto> GetCatalogAsync(string? category, string? search, bool includeInactive, CancellationToken ct)
     {
         var allItems = await repository.ListItemsAsync(null, null, includeInactive, ct);
-        var mappedAll = allItems.Select(MapItem).ToList();
+        var categoryLookup = await GetCategoryCodeLookupAsync(ct);
+        var mappedAll = allItems.Select(i => MapItem(i, categoryLookup)).ToList();
 
         var categoryCounts = mappedAll
             .GroupBy(i => i.Category, StringComparer.OrdinalIgnoreCase)
@@ -97,7 +127,9 @@ public sealed class FinishedFurnitureService(IFinishedFurnitureRepository reposi
     public async Task<FinishedFurnitureDto?> GetByIdAsync(int productId, CancellationToken ct)
     {
         var item = await repository.FindByIdAsync(productId, ct);
-        return item is null ? null : MapItem(item);
+        if (item is null) return null;
+        var categoryLookup = await GetCategoryCodeLookupAsync(ct);
+        return MapItem(item, categoryLookup);
     }
 
     public async Task<FinishedFurnitureAvailabilityDto?> GetAvailabilityBySkuAsync(string skuCode, CancellationToken ct)
@@ -185,7 +217,13 @@ public sealed class FinishedFurnitureService(IFinishedFurnitureRepository reposi
         if (request.ProductId <= 0 || request.QuantityChanged == 0)
             return new(Error: FinishedFurnitureWriteError.ValidationFailed, Message: "A valid product and non-zero quantity change are required.");
 
-        var result = await repository.RecordMovementAsync(actorId, actorName, request, ct);
+        var normalizedType = (request.MovementType ?? string.Empty).Trim().ToUpperInvariant();
+        if (!AllowedMovementTypes.Contains(normalizedType))
+            return new(Error: FinishedFurnitureWriteError.ValidationFailed,
+                Message: "Movement type must be one of SHOWROOM_INTAKE, POS_SALE, WORKSHOP_COMPLETED, STOCK_CORRECTION, CUSTOM_DELIVERY, or SHOWROOM_RETURN.");
+
+        var cleanRequest = request with { MovementType = normalizedType };
+        var result = await repository.RecordMovementAsync(actorId, actorName, cleanRequest, ct);
         return result.Error == FinishedFurnitureWriteError.None && result.Data is not null
             ? new(Data: MapMovement(result.Data))
             : new(Error: result.Error, Message: result.Message);
@@ -272,27 +310,29 @@ public sealed class FinishedFurnitureService(IFinishedFurnitureRepository reposi
         var outOfStockCount = lowOrOutItems.Count(i => i.CurrentStock <= 0);
         var belowMinCount = lowOrOutItems.Count(i => i.CurrentStock > 0 && i.CurrentStock <= i.MinReorderLevel);
         var pendingTickets = lowOrOutItems.Where(i => i.RestockRequested).ToList();
-        var pendingUnits = lowOrOutItems.Sum(i => i.RestockRequestedQty > 0
+        var pendingUnits = pendingTickets.Sum(i => i.RestockRequestedQty > 0
             ? i.RestockRequestedQty
             : Math.Max(2, (i.MinReorderLevel - i.CurrentStock) + 2));
 
-        var autoDeductionsCount = Math.Max(14, movements.Count(m => m.MovementType == "POS_SALE") + 12);
+        var todayUtc = DateTimeOffset.UtcNow.Date;
+        var autoDeductionsCount = movements.Count(m =>
+            m.MovementType == "POS_SALE" && m.CreatedAt.UtcDateTime.Date == todayUtc);
 
         var alerts = new List<LowStockAlertItemDto>();
         foreach (var item in lowOrOutItems)
         {
             var latestOut = movements
-                .Where(m => m.ProductId == item.ProductId && m.QuantityChanged <= 0)
+                .Where(m => m.ProductId == item.ProductId && m.QuantityChanged < 0)
                 .OrderByDescending(m => m.CreatedAt)
                 .FirstOrDefault();
 
             var lastRef = latestOut is not null
-                ? $"{latestOut.ReferenceId} ({latestOut.QuantityChanged})"
-                : item.CurrentStock == 0 ? "INV-2026-0889 (-1)" : "INV-2026-0852 (-1)";
+                ? $"{(string.IsNullOrWhiteSpace(latestOut.ReferenceId) ? "SYS-REF" : latestOut.ReferenceId)} ({latestOut.QuantityChanged})"
+                : "No outbound movement yet";
 
             var lastSummary = latestOut is not null
                 ? $"{latestOut.CreatedAt:dd MMM} · {(latestOut.MovementType == "POS_SALE" ? "trg_pos_stock_deduct" : MapMovementLabel(latestOut.MovementType))}"
-                : "12 Nov · trg_pos_stock_deduct";
+                : "Threshold alert · current_stock <= min_reorder_level";
 
             var suggestedQty = item.RestockRequestedQty > 0
                 ? item.RestockRequestedQty
@@ -352,7 +392,7 @@ public sealed class FinishedFurnitureService(IFinishedFurnitureRepository reposi
             outOfStockCount,
             belowMinCount,
             pendingUnits,
-            Math.Max(3, pendingTickets.Count),
+            pendingTickets.Count,
             autoDeductionsCount,
             filteredAlerts
         );
@@ -385,7 +425,7 @@ public sealed class FinishedFurnitureService(IFinishedFurnitureRepository reposi
         m.StockBefore,
         m.StockAfter,
         string.IsNullOrWhiteSpace(m.ReferenceId) ? "SYS-REF" : m.ReferenceId,
-        string.IsNullOrWhiteSpace(m.PerformedByName) ? "P Rejishanth" : m.PerformedByName,
+        string.IsNullOrWhiteSpace(m.PerformedByName) ? "Showroom Staff" : m.PerformedByName,
         m.Notes,
         m.CreatedAt
     );

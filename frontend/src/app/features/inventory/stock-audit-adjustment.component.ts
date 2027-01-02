@@ -22,14 +22,6 @@ export interface EditableAuditRow {
   reason: string;
 }
 
-const DEFAULT_FIGMA_AUDIT_PRESETS: Record<string, { system: number; physical: number; reason: string }> = {
-  'FF-LIV-001': { system: 8, physical: 8, reason: 'Matched physical showroom floor' },
-  'FF-BED-004': { system: 5, physical: 6, reason: 'Unlogged workshop transfer received' },
-  'FF-DIN-002': { system: 3, physical: 2, reason: 'Scratch damage moved to polishing bay' },
-  'FF-OFF-009': { system: 4, physical: 6, reason: 'Found 2 boxed units in warehouse rack B' },
-  'FF-BED-012': { system: 3, physical: 1, reason: 'Transferred 2 display units to Kandy branch' },
-};
-
 @Component({
   selector: 'app-stock-audit-adjustment',
   standalone: true,
@@ -43,7 +35,9 @@ export class StockAuditAdjustmentComponent {
   readonly auth = inject(AuthService);
   readonly permissions = inject(PermissionsService);
 
-  readonly sessionCode = signal<string>('#AUD-2026-11');
+  readonly sessionCode = signal<string>(
+    `#AUD-${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`,
+  );
   readonly rows = signal<EditableAuditRow[]>([]);
   readonly searchQuery = signal<string>('');
   readonly loading = signal<boolean>(false);
@@ -53,23 +47,27 @@ export class StockAuditAdjustmentComponent {
 
   private initialSnapshot: EditableAuditRow[] = [];
 
-  readonly navTabs = [
+  readonly navTabs = computed(() => [
     { label: '01 Showroom Catalog', route: '/inventory', exact: true },
     { label: '02 Add / Edit Item', route: '/inventory/add', exact: false },
     { label: '03 Stock Movements', route: '/inventory/movements', exact: false },
     { label: '04 Stock Audit', route: '/inventory/audit', exact: false },
     { label: '05 Categories', route: '/inventory/categories', exact: false },
-    { label: '06 Item Details & Tag', route: '/inventory/items/1001', exact: false },
+    { label: '06 Item Details & Tag', route: `/inventory/items/${this.service.defaultDetailsItemId()}`, exact: false },
     { label: '07 Low-Stock Alerts', route: '/inventory/alerts', exact: false },
-  ];
+  ]);
 
-  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'P Rejishanth');
+  readonly headerDate = this.service.headerDateLabel();
+  readonly headerTime = this.service.headerTimeLabel();
+  readonly lowStockAlertCount = this.service.lowStockAlertCount;
+
+  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'Showroom Staff');
   readonly userRoleSubtitle = computed(() =>
     this.auth.user()?.role === 'OWNER' ? 'Owner · Finished Stock Lead' : 'Finished Stock Lead',
   );
   readonly userInitials = computed(() => {
     const parts = this.userDisplayName().trim().split(/\s+/);
-    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'PR';
+    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'WF';
   });
 
   readonly filteredRows = computed(() => {
@@ -118,37 +116,24 @@ export class StockAuditAdjustmentComponent {
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
-      .subscribe(res => {
-        const targetSkus = ['FF-LIV-001', 'FF-BED-004', 'FF-DIN-002', 'FF-OFF-009', 'FF-BED-012'];
-        const sortedItems: FinishedFurnitureItem[] = [];
-
-        for (const sku of targetSkus) {
-          const match = res.items.find(i => i.skuCode === sku);
-          if (match) sortedItems.push(match);
-        }
-        for (const item of res.items) {
-          if (!sortedItems.some(s => s.productId === item.productId) && sortedItems.length < 5) {
-            sortedItems.push(item);
-          }
-        }
-
-        const builtRows: EditableAuditRow[] = sortedItems.map(item => {
-          const preset = DEFAULT_FIGMA_AUDIT_PRESETS[item.skuCode];
-          const displayName =
-            item.skuCode === 'FF-LIV-001' ? 'Aurelia 3-Piece Lounge Suite' : item.itemName;
-          return {
+      .subscribe({
+        next: res => {
+          const builtRows: EditableAuditRow[] = res.items.map((item: FinishedFurnitureItem) => ({
             productId: item.productId,
             skuCode: item.skuCode,
-            itemName: displayName,
+            itemName: item.itemName,
             category: item.category,
             systemCount: item.currentStock,
-            physicalCount: preset ? preset.physical : item.currentStock,
-            reason: preset ? preset.reason : 'Matched physical showroom floor',
-          };
-        });
+            physicalCount: item.currentStock,
+            reason: '',
+          }));
 
-        this.initialSnapshot = builtRows.map(r => ({ ...r }));
-        this.rows.set(builtRows);
+          this.initialSnapshot = builtRows.map(r => ({ ...r }));
+          this.rows.set(builtRows);
+        },
+        error: () => {
+          this.error.set('Unable to load showroom furniture items for stock audit.');
+        },
       });
   }
 
@@ -189,7 +174,7 @@ export class StockAuditAdjustmentComponent {
       this.initialSnapshot.map(r => ({
         ...r,
         physicalCount: r.systemCount,
-        reason: 'Matched physical showroom floor',
+        reason: '',
       })),
     );
   }
@@ -197,8 +182,13 @@ export class StockAuditAdjustmentComponent {
   applyAdjustments(): void {
     if (this.applying()) return;
 
-    const currentRows = this.rows();
-    const missingReason = currentRows.find(r => !r.reason || !r.reason.trim());
+    const changedRows = this.rows().filter(r => r.physicalCount !== r.systemCount);
+    if (changedRows.length === 0) {
+      this.error.set('Update at least one item’s physical count before applying adjustments.');
+      return;
+    }
+
+    const missingReason = changedRows.find(r => !r.reason || !r.reason.trim());
     if (missingReason) {
       this.error.set(
         `Mandatory adjustment reason is missing for ${missingReason.itemName} (${missingReason.skuCode}).`,
@@ -213,7 +203,7 @@ export class StockAuditAdjustmentComponent {
     this.service
       .applyStockAudit({
         sessionCode: this.sessionCode().replace('#', ''),
-        items: currentRows.map(r => ({
+        items: changedRows.map(r => ({
           productId: r.productId,
           physicalCount: r.physicalCount,
           reason: r.reason.trim(),
@@ -229,6 +219,7 @@ export class StockAuditAdjustmentComponent {
             list.map(row => ({
               ...row,
               systemCount: row.physicalCount,
+              reason: '',
             })),
           );
           this.initialSnapshot = this.rows().map(r => ({ ...r }));

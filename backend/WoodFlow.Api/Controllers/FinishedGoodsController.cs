@@ -52,7 +52,8 @@ public sealed class FinishedGoodsController(FinishedFurnitureService service) : 
     [HttpDelete("{id:int:min(1)}")]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
-        var result = await service.DeleteItemAsync(ActorId, id, ct);
+        if (VerifiedActorId is not int actor) return Forbid();
+        var result = await service.DeleteItemAsync(actor, id, ct);
         return result.Error == FinishedFurnitureWriteError.None
             ? NoContent()
             : NotFound(new { message = result.Message ?? "Furniture item not found." });
@@ -106,21 +107,21 @@ public sealed class FinishedGoodsController(FinishedFurnitureService service) : 
     [HttpPost("alerts/restock")]
     [RequestSizeLimit(4096)]
     public async Task<IActionResult> RequestRestock(RequestWorkshopRestockRequest request, CancellationToken ct) =>
-        MapResult(await service.RequestRestockAsync(ActorId, ActorName, request, ct));
+        VerifiedActorId is not int actor ? Forbid() : MapResult(await service.RequestRestockAsync(actor, ActorName, request, ct));
 
     [Authorize(Policy = "inventory.edit")]
     [HttpPost("alerts/batch-restock")]
     public async Task<IActionResult> RequestBatchRestock(CancellationToken ct)
     {
-        var count = await service.RequestBatchRestockAsync(ActorId, ActorName, ct);
+        if (VerifiedActorId is not int actor) return Forbid();
+        var count = await service.RequestBatchRestockAsync(actor, ActorName, ct);
         return Ok(new { updatedCount = count, message = $"Batch restock request submitted for {count} low-stock showroom SKUs." });
     }
 
     private int? VerifiedActorId => User.Identity?.IsAuthenticated == true &&
         int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id > 0 ? id : null;
 
-    private int ActorId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 1;
-    private string ActorName => User.FindFirstValue(ClaimTypes.Name) ?? "P Rejishanth";
+    private string ActorName => User.FindFirstValue(ClaimTypes.Name) ?? "Showroom Staff";
 
     private IActionResult MapResult<T>(FinishedFurnitureWriteResult<T> result, bool created = false) => result.Error switch
     {

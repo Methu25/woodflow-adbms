@@ -45,16 +45,16 @@ export class FurnitureItemEditorComponent {
   readonly uploadedDataUrl = signal<string | null>(null);
   readonly uploadedFileName = signal<string>('');
 
-  readonly categories: string[] = [
+  readonly categories = signal<string[]>([
     'Living Room',
     'Bedroom',
     'Dining Room',
     'Office',
     'Kids & Nursery',
     'Verandah & Outdoor',
-  ];
+  ]);
 
-  readonly woodTypes: string[] = [
+  readonly woodTypes = signal<string[]>([
     'Seasoned Ceylon Teak (Grade A)',
     'Solid Teak',
     'Burma Teak',
@@ -63,54 +63,56 @@ export class FurnitureItemEditorComponent {
     'Nadun & Teak',
     'Solid Nadun',
     'Cushioned Teak',
-  ];
+  ]);
 
   readonly galleryThumbnails: GalleryThumbnailOption[] = [
-    { key: 'lounge', label: 'Lounge Front View', subtitle: 'Teak 3-Seater Suite' },
-    { key: 'bed', label: 'Bedroom Suite View', subtitle: 'Royal Carved Frame' },
-    { key: 'dining', label: 'Dining & Wood Detail', subtitle: 'Burma Teak Grain' },
+    { key: 'lounge', label: 'Lounge Suite', subtitle: 'Teak 3-Seater Suite' },
+    { key: 'bed', label: 'Bedroom Suite', subtitle: 'Royal Carved Frame' },
+    { key: 'dining', label: 'Dining Set', subtitle: 'Burma Teak Grain' },
+    { key: 'office', label: 'Office Desk', subtitle: 'Executive Mahogany' },
+    { key: 'wardrobe', label: 'Wardrobe', subtitle: '3-Door Mirror Unit' },
+    { key: 'sofabed', label: 'Sofa Bed', subtitle: 'Convertible Daybed' },
   ];
 
-  readonly navTabs = [
+  readonly navTabs = computed(() => [
     { label: '01 Showroom Catalog', route: '/inventory', exact: true },
     { label: '02 Add / Edit Item', route: '/inventory/add', exact: false },
     { label: '03 Stock Movements', route: '/inventory/movements', exact: false },
     { label: '04 Stock Audit', route: '/inventory/audit', exact: false },
     { label: '05 Categories', route: '/inventory/categories', exact: false },
-    { label: '06 Item Details & Tag', route: '/inventory/items/1001', exact: false },
+    { label: '06 Item Details & Tag', route: `/inventory/items/${this.service.defaultDetailsItemId()}`, exact: false },
     { label: '07 Low-Stock Alerts', route: '/inventory/alerts', exact: false },
-  ];
+  ]);
+
+  readonly headerDate = this.service.headerDateLabel();
+  readonly headerTime = this.service.headerTimeLabel();
+  readonly lowStockAlertCount = this.service.lowStockAlertCount;
 
   readonly form = this.fb.nonNullable.group({
-    skuCode: ['FF-LIV-001', [Validators.required, Validators.maxLength(30)]],
-    barcode: ['8901245001928', [Validators.required, Validators.minLength(8), Validators.maxLength(30)]],
-    itemName: ['Aurelia 3-Piece Teak Lounge Suite (3+1+1)', [Validators.required, Validators.maxLength(100)]],
+    skuCode: ['', [Validators.required, Validators.maxLength(30)]],
+    barcode: ['', [Validators.required, Validators.minLength(8), Validators.maxLength(30)]],
+    itemName: ['', [Validators.required, Validators.maxLength(100)]],
     category: ['Living Room', [Validators.required]],
     primaryWoodType: ['Seasoned Ceylon Teak (Grade A)', [Validators.required, Validators.maxLength(80)]],
-    retailPrice: [145000, [Validators.required, Validators.min(0)]],
-    minReorderLevel: [4, [Validators.required, Validators.min(0)]],
-    currentStock: [8, [Validators.required, Validators.min(0)]],
-    dimensionsFinish: [
-      '84" × 32" × 30" (3-Seater) · Matte PU Clear Lacquer + 32D Foam Cushions',
-      [Validators.required, Validators.maxLength(180)],
-    ],
-    descriptionNotes: [
-      'Hand-crafted solid Burma & Ceylon teak lounge suite with removable linen upholstery.\nIncludes 10-year structural joinery warranty. Standard delivery time: 2–3 days.',
-      [Validators.required, Validators.maxLength(1000)],
-    ],
-    showroomZone: ['Ground Floor · Bay A2'],
+    retailPrice: [0, [Validators.required, Validators.min(0)]],
+    minReorderLevel: [3, [Validators.required, Validators.min(0)]],
+    currentStock: [0, [Validators.required, Validators.min(0)]],
+    dimensionsFinish: ['', [Validators.required, Validators.maxLength(180)]],
+    descriptionNotes: ['', [Validators.required, Validators.maxLength(1000)]],
+    showroomZone: ['Ground Floor · Bay A1', [Validators.maxLength(60)]],
   });
 
-  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'P Rejishanth');
+  readonly userDisplayName = computed(() => this.auth.user()?.fullName || 'Showroom Staff');
   readonly userRoleSubtitle = computed(() =>
     this.auth.user()?.role === 'OWNER' ? 'Owner · Finished Stock Lead' : 'Finished Stock Lead',
   );
   readonly userInitials = computed(() => {
     const parts = this.userDisplayName().trim().split(/\s+/);
-    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'PR';
+    return parts.slice(0, 2).map(p => p[0]?.toUpperCase() ?? '').join('') || 'WF';
   });
 
   constructor() {
+    this.loadCategories();
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
       const rawId = params.get('id');
       if (rawId && !Number.isNaN(Number(rawId))) {
@@ -119,8 +121,49 @@ export class FurnitureItemEditorComponent {
         this.loadItemForEdit(id);
       } else {
         this.editId.set(null);
+        this.resetForCreate();
       }
     });
+  }
+
+  private loadCategories(): void {
+    this.service
+      .listCategories()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: cats => {
+          const activeNames = cats.filter(c => c.isActive).map(c => c.categoryName);
+          if (activeNames.length > 0) {
+            const current = this.form.controls.category.value;
+            const merged = current && !activeNames.includes(current)
+              ? [current, ...activeNames]
+              : activeNames;
+            this.categories.set(Array.from(new Set(merged)));
+          }
+        },
+        error: () => {
+          // Keep default categories list if request fails
+        },
+      });
+  }
+
+  private resetForCreate(): void {
+    this.form.reset({
+      skuCode: '',
+      barcode: `890124500${Math.floor(1000 + Math.random() * 9000)}`,
+      itemName: '',
+      category: this.categories()[0] || 'Living Room',
+      primaryWoodType: 'Seasoned Ceylon Teak (Grade A)',
+      retailPrice: 0,
+      minReorderLevel: 3,
+      currentStock: 0,
+      dimensionsFinish: '',
+      descriptionNotes: '',
+      showroomZone: 'Ground Floor · Bay A1',
+    });
+    this.selectedImageKey.set('lounge');
+    this.uploadedDataUrl.set(null);
+    this.uploadedFileName.set('');
   }
 
   loadItemForEdit(productId: number): void {
@@ -134,11 +177,12 @@ export class FurnitureItemEditorComponent {
       )
       .subscribe({
         next: item => {
-          const woodMatch = this.woodTypes.includes(item.primaryWoodType)
-            ? item.primaryWoodType
-            : item.primaryWoodType || 'Seasoned Ceylon Teak (Grade A)';
-          if (!this.woodTypes.includes(woodMatch)) {
-            this.woodTypes.unshift(woodMatch);
+          const woodMatch = item.primaryWoodType || 'Seasoned Ceylon Teak (Grade A)';
+          if (!this.woodTypes().includes(woodMatch)) {
+            this.woodTypes.update(list => [woodMatch, ...list]);
+          }
+          if (item.category && !this.categories().includes(item.category)) {
+            this.categories.update(list => [item.category, ...list]);
           }
 
           this.form.patchValue({
@@ -156,8 +200,12 @@ export class FurnitureItemEditorComponent {
           });
           this.selectedImageKey.set(item.imageKey || 'lounge');
         },
-        error: () => {
-          this.error.set('Could not load the selected furniture item.');
+        error: (err: unknown) => {
+          if (err instanceof HttpErrorResponse && err.error?.message) {
+            this.error.set(err.error.message);
+          } else {
+            this.error.set('Could not load the selected furniture item.');
+          }
         },
       });
   }
@@ -191,7 +239,7 @@ export class FurnitureItemEditorComponent {
   }
 
   previewTitle(): string {
-    return this.form.controls.itemName.value.trim() || 'Aurelia 3-Piece Teak Lounge Suite';
+    return this.form.controls.itemName.value.trim() || 'New Showroom Furniture Item';
   }
 
   previewWoodShort(): string {
